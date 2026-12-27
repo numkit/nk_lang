@@ -1,0 +1,52 @@
+#pragma once
+// src/vm/lang_backend.hpp
+// Internal bridge exposing Vm & UiHost owned by the registered LangBackend.
+
+#include <keel/smart_ptr.h>
+#include <numkit/engine/lang_backend.hpp>
+#include <numkit/nk_lang/lang.hpp>
+
+namespace numkit::nk_lang {
+
+class UiHost;
+class Vm;
+
+class LangBackend final : public ILanguageBackend
+{
+public:
+    explicit LangBackend(Engine &eng);
+    ~LangBackend() override;
+
+    keel::StringRef langId() const noexcept override { return "nk"; }
+    bool handlesExtension(keel::StringRef ext) const noexcept override
+    {
+        return ext == ".nk" || ext == ".NK";
+    }
+    void collectFileExtensions(keel::Array<keel::StringRef> &out) const override
+    {
+        out.push_back(".nk");
+    }
+
+    void shutdown() noexcept override;
+    BackendEvalResult evalSafe(keel::StringRef code) override;
+    Value eval(keel::StringRef code, Environment *scope, bool suppressTopLevelDisplay) override;
+    Value callFunctionHandle(const Value &handle, keel::ArrayRef<Value> args, Environment *env) override;
+    keel::Array<Value> callFunctionHandleMulti(const Value &handle, keel::ArrayRef<Value> args,
+                                               keel::usize nout, Environment *env) override;
+    keel::UniquePtr<IDebugSessionBackend> createDebugSessionBackend(Engine &engine) override;
+
+    Vm &vm() noexcept { return *vm_; }
+    const Vm &vm() const noexcept { return *vm_; }
+    UiHost *uiHost() const noexcept { return uiHost_; }
+    void setUiHost(UiHost *h) noexcept { uiHost_ = h; }
+
+private:
+    Engine &eng_;
+    keel::UniquePtr<Vm> vm_;
+    UiHost *uiHost_ = nullptr;
+};
+
+[[nodiscard]] LangBackend &backendOf(Engine &engine);
+[[nodiscard]] const LangBackend *findBackend(const Engine &engine) noexcept;
+
+} // namespace numkit::nk_lang

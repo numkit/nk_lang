@@ -94,7 +94,7 @@ file(GLOB NUMKIT_NK_LANG_SOURCES CONFIGURE_DEPENDS
 
 if(MSVC AND (CMAKE_SIZEOF_VOID_P EQUAL 8) AND (NOT CMAKE_GENERATOR_PLATFORM OR CMAKE_GENERATOR_PLATFORM STREQUAL "x64"))
     enable_language(ASM_MASM)
-    list(APPEND NUMKIT_NK_LANG_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/vm/nk_ffi_win64.asm")
+    list(APPEND NUMKIT_NK_LANG_SOURCES "${CMAKE_CURRENT_SOURCE_DIR}/src/vm/ffi_win64.asm")
 endif()
 
 add_library(numkit_nk_lang STATIC ${NUMKIT_NK_LANG_SOURCES})
@@ -195,18 +195,18 @@ if(NUMKIT_BUILD_TESTS AND NOT EMSCRIPTEN)
     endif()
 
     if(NOT TARGET nk_ffi_testlib)
-        add_library(nk_ffi_testlib SHARED tests/nk_ffi_testlib.cpp)
+        add_library(nk_ffi_testlib SHARED tests/ffi_testlib.cpp)
     endif()
 
     add_executable(numkit_nk_lang_test
-        tests/nk_frontend_test.cpp
-        tests/nk_resolver_test.cpp
-        tests/nk_resolver_flow_test.cpp
-        tests/nk_resolver_reference_test.cpp
-        tests/nk_vm_core_test.cpp
-        tests/nk_vm_borrow_defer_test.cpp
-        tests/nk_stage2_json_bin_test.cpp
-        tests/nk_task_ffi_test.cpp
+        tests/frontend_test.cpp
+        tests/resolver_test.cpp
+        tests/resolver_flow_test.cpp
+        tests/resolver_reference_test.cpp
+        tests/vm_core_test.cpp
+        tests/vm_borrow_defer_test.cpp
+        tests/stage2_json_bin_test.cpp
+        tests/task_ffi_test.cpp
     )
     add_dependencies(numkit_nk_lang_test nk_ffi_testlib)
     target_compile_definitions(numkit_nk_lang_test PRIVATE
@@ -226,9 +226,9 @@ if(NUMKIT_BUILD_TESTS AND NOT EMSCRIPTEN)
 
     if(NUMKIT_NK_LANG_BUILD_CODEGEN)
         add_executable(numkit_nk_lang_codegen_test
-            tests/codegen/nk_aot_e2e_test.cpp
-            tests/codegen/nk_aot_zero_alloc_test.cpp
-            tests/codegen/nk_aot_task_ffi_test.cpp
+            tests/codegen/aot_e2e_test.cpp
+            tests/codegen/aot_zero_alloc_test.cpp
+            tests/codegen/aot_task_ffi_test.cpp
         )
         add_dependencies(numkit_nk_lang_codegen_test nk_ffi_testlib)
         target_compile_definitions(numkit_nk_lang_codegen_test PRIVATE
