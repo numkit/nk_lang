@@ -1,0 +1,7 @@
+﻿build*/
+_deps/
+*.obj
+*.lib
+*.exe
+*.pdb
+
