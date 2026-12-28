@@ -181,6 +181,18 @@ struct ResolverCtx
                                                            ModuleId nativeModId, const NativeFnDef &nf,
                                                            keel::StringRef modName, keel::StringRef fnName,
                                                            bool hasTrailingBlock);
+    [[nodiscard]] ResolvedExprInfo resolveNativeModuleOverloads(ModuleId modId, FnContext *fnCtx, const Expr *e,
+                                                                ModuleId nativeModId,
+                                                                keel::ArrayRef<const NativeFnDef *> cands,
+                                                                keel::StringRef modName, keel::StringRef fnName,
+                                                                bool hasTrailingBlock);
+    [[nodiscard]] bool tryResolveNativeHandleMethod(ModuleId modId, FnContext *fnCtx, const Expr *e,
+                                                    keel::StringRef handleTag, keel::StringRef member,
+                                                    bool hasTrailingBlock, ResolvedExprInfo &outInfo);
+    [[nodiscard]] bool tryResolveNativeModuleFn(ModuleId modId, FnContext *fnCtx, const Expr *e,
+                                                ModuleId nativeModId, keel::StringRef modName,
+                                                keel::StringRef fnName, bool hasTrailingBlock,
+                                                ResolvedExprInfo &outInfo);
 
     // resolver_decls.cpp
     void resolveModuleDecls(ModuleId modId);

@@ -108,15 +108,26 @@ ResolvedExprInfo ResolverCtx::resolveFieldAccess(ModuleId modId, FnContext *fnCt
         else if (e->strVal.as_ref() == "stack") info.type = prog.types.makeList(kTypeStr);
         return info;
     }
-    if (ot.kind == SemTypeKind::ExtHandle && ot.handleTag.as_ref() == "ui.Rect") {
-        const keel::StringRef rf = e->strVal.as_ref();
-        if (rf == "x" || rf == "y" || rf == "w" || rf == "h" || rf == "width" || rf == "height") {
-            info.type = kTypeF64;
-            return info;
+    if (ot.kind == SemTypeKind::ExtHandle && opts.nativeModules) {
+        const keel::StringRef tag = ot.handleTag.as_ref();
+        const keel::usize dot = tag.find('.');
+        if (dot != keel::kInvalidIndex) {
+            const keel::StringRef modNm = tag.substr(0u, dot);
+            const keel::StringRef typeNm = tag.substr(dot + 1u);
+            if (const NativeModuleDef *nmDef = opts.nativeModules->get(modNm)) {
+                if (const NativeOpaqueTypeDef *otDef = nmDef->findOpaqueType(typeNm)) {
+                    for (const auto &f : otDef->fields) {
+                        if (f.name.as_ref() == e->strVal.as_ref()) {
+                            info.type = parseAndResolveTypeText(modId, f.typeText.as_ref());
+                            return info;
+                        }
+                    }
+                    emitError(e->span, "nk:resolve:unknown_field",
+                              keel::format("Type '{}' has no field '{}'", tag, e->strVal).as_ref());
+                    return info;
+                }
+            }
         }
-        emitError(e->span, "nk:resolve:unknown_field",
-                  keel::format("Type 'ui.Rect' has no field '{}'", e->strVal).as_ref());
-        return info;
     }
     if (ot.kind == SemTypeKind::Struct) {
         const auto &si = prog.types.structInfo(ot.defIdx);

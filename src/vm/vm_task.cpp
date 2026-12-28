@@ -9,7 +9,6 @@
 #include <keel/math.h>
 #include <keel/thread_pool.h>
 #include <keel/time.h>
-#include <numkit/nk_lang/ui_host.hpp>
 #include <numkit/value/error.hpp>
 
 namespace numkit::nk_lang {
@@ -128,9 +127,13 @@ keel::Array<Value> Vm::callTaskMod(keel::StringRef fnName, TypeId typeArg,
             && !prog_->types.get(typeArg).typeArgs.empty()) {
             elTy = prog_->types.get(typeArg).typeArgs[0];
         }
-        UiHost *ui = nullptr;
-    if (const auto *b = findBackend(eng_.facade)) ui = b->uiHost();
-    return ret1(makeTaskChannel(elTy, cap, ui));
+        EventWakeFn wfn = nullptr;
+        void *wctx = nullptr;
+        if (const auto *b = findBackend(eng_.facade)) {
+            wfn = b->wakeFn();
+            wctx = b->wakeCtx();
+        }
+        return ret1(makeTaskChannel(elTy, cap, wfn, wctx));
     }
     if (fnName == "Mutex") {
         TypeId inTy = kTypeAny;
@@ -253,7 +256,7 @@ keel::Array<Value> Vm::callTaskMod(keel::StringRef fnName, TypeId typeArg,
                 if (shared->cancelFlag.load(keel::MemoryOrder::Acquire)) break;
                 try {
                     keel::discard(worker.invokeChunkSync(*progPtr, chunkId, {}, 0u, caps.as_ref()));
-                    if (const auto *b = findBackend(engPtr->facade); b && b->uiHost()) b->uiHost()->wake();
+                    if (const auto *b = findBackend(engPtr->facade)) b->triggerWake();
                 } catch (...) { break; }
             }
             keel::LockGuard<keel::Mutex> lk(shared->mtx);

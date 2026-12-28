@@ -4,8 +4,8 @@
 
 #include <keel/string.h>
 #include <numkit/engine/engine.hpp>
+#include <numkit/nk_lang/native_module.hpp>
 #include <numkit/nk_lang/runtime.hpp>
-#include <numkit/nk_lang/ui_host.hpp>
 
 namespace {
 
@@ -98,48 +98,39 @@ TEST(Stage2JsonBinTest, BinPackUnpackPodEndiannessAndAlignment)
 
 TEST(Stage2JsonBinTest, TrailingBlockMutatesOuterLocalsAndSelfRef)
 {
-    class MinimalTestHost final : public UiHost {
-    public:
-        void run(const UiRunOpts&, keel::FunctionRef<void()> viewPass) override {
-            viewPass();
-        }
-        void wake() noexcept override {}
-        void toast(keel::StringRef, keel::StringRef) override {}
-        void card(keel::u64, const UiBoxOpts&, keel::FunctionRef<void()> body) override { body(); }
-        void row(keel::u64, const UiBoxOpts&, keel::FunctionRef<void()> body) override { body(); }
-        void column(keel::u64, const UiBoxOpts&, keel::FunctionRef<void()> body) override { body(); }
-        void splitView(keel::u64, keel::f64, bool, keel::FunctionRef<void()> body) override { body(); }
-        void tabBar(keel::u64, keel::FunctionRef<void()> body) override { body(); }
-        void tab(keel::u64, keel::StringRef, keel::FunctionRef<void()> body) override { body(); }
-        void modal(keel::u64, keel::StringRef, keel::FunctionRef<void()>, keel::FunctionRef<void()> body) override { body(); }
-        void scrollArea(keel::u64, const UiBoxOpts&, keel::FunctionRef<void()> body) override { body(); }
-        void heading(keel::u64, keel::StringRef, keel::i64) override {}
-        void label(keel::u64, keel::StringRef) override {}
-        bool button(keel::u64, keel::StringRef, keel::StringRef, keel::StringRef) override { return true; }
-        bool slider(keel::u64, keel::f64&, keel::f64, keel::f64, keel::StringRef) override { return false; }
-        bool stepSlider(keel::u64, keel::f64&, keel::f64, keel::f64, keel::f64, keel::StringRef) override { return false; }
-        bool toggleSwitch(keel::u64, bool&, keel::StringRef) override { return false; }
-        bool checkbox(keel::u64, bool&, keel::StringRef) override { return false; }
-        bool inputField(keel::u64, keel::String&, keel::StringRef) override { return false; }
-        bool select(keel::u64, keel::i64&, keel::ArrayRef<keel::String>, keel::StringRef) override { return false; }
-        void canvasWidget(keel::u64, keel::f64, keel::f64,
-                          keel::FunctionRef<void(UiCanvas&, const UiRect&)>) override {}
-    };
-
     Engine eng;
-    MinimalTestHost host;
-    setUiHost(eng, &host);
+    NativeFnDef boxDef;
+    boxDef.name = keel::String::from("Box");
+    boxDef.params.push_back({keel::String::from("gap"), keel::String::from("f64"), true, false});
+    boxDef.returnTypeText = keel::String::from("void");
+    boxDef.acceptsTrailingBlock = true;
+    boxDef.contextCallback = [](NativeCallContext &ctx) -> Value {
+        if (const Value *tb = ctx.trailingBlock())
+            keel::discard(ctx.invokeClosure(*tb));
+        return Value::none();
+    };
+    NativeFnDef actDef;
+    actDef.name = keel::String::from("Action");
+    actDef.params.push_back({keel::String::from("label"), keel::String::from("str"), false, false});
+    actDef.returnTypeText = keel::String::from("bool");
+    actDef.contextCallback = [](NativeCallContext &) -> Value {
+        return Value::logicalScalar(true);
+    };
+    registerNativeModule(eng, NativeModuleBuilder("layout")
+        .fnDef(keel::move(boxDef))
+        .fnDef(keel::move(actDef))
+        .build());
 
     keel::String out;
     auto prev = eng.swapOutputFunc([&out](keel::StringRef s) { out.append(s); });
     const keel::StringRef src = R"(
-        ui = use("ui");
+        lay = use("layout");
 
         Counter = struct {
             n: i64 = 0;
             step = fn(self: ref) {
-                ui.Card(.gap = 4.0) {
-                    if ui.Button("Inc") {
+                lay.Box(.gap = 4.0) {
+                    if lay.Action("Inc") {
                         self.n += 1;
                     }
                 }
@@ -149,16 +140,111 @@ TEST(Stage2JsonBinTest, TrailingBlockMutatesOuterLocalsAndSelfRef)
         c = Counter();
         c.step();
         localCount = 10;
-        ui.Row(.gap = 4.0) {
+        lay.Box(.gap = 4.0) {
             localCount += 5;
         }
         print(c.n, localCount);
     )";
     auto r = evalSourceSafe(eng, src);
     eng.setOutputFunc(keel::move(prev));
-    setUiHost(eng, nullptr);
     ASSERT_TRUE(r.ok) << r.errorMessage.c_str();
     EXPECT_EQ(out, "1 15\n");
+
+    // Verify bare Engine with only nk_lang does NOT have built-in "ui"
+    Engine bare;
+    auto rBare = evalSourceSafe(bare, R"(u = use("ui");)");
+    EXPECT_FALSE(rBare.ok);
+}
+
+TEST(Stage2JsonBinTest, NativeModuleOverloadsAndHandleMethodOverloads)
+{
+    struct BoxHandle final : NativeHandleObject {
+        keel::String last;
+        keel::StringRef typeTag() const noexcept override { return "ov.Sink"; }
+    };
+
+    Engine eng;
+    NativeOpaqueTypeDef boxTy;
+    boxTy.name = keel::String::from("Sink");
+    {
+        NativeFnDef m;
+        m.name = keel::String::from("put");
+        m.params.push_back({keel::String::from("v"), keel::String::from("i64"), false, false});
+        m.returnTypeText = keel::String::from("str");
+        m.contextCallback = [](NativeCallContext &ctx) -> Value {
+            auto *h = static_cast<BoxHandle *>(tryNativeHandle(ctx.selfValue(), "ov.Sink"));
+            h->last = keel::format("i:{}", ctx.readI64Value(ctx.args()[0]));
+            return ctx.makeStringValue(h->last.as_ref());
+        };
+        boxTy.methods.push_back(keel::move(m));
+    }
+    {
+        NativeFnDef m;
+        m.name = keel::String::from("put");
+        m.params.push_back({keel::String::from("v"), keel::String::from("str"), false, false});
+        m.returnTypeText = keel::String::from("str");
+        m.contextCallback = [](NativeCallContext &ctx) -> Value {
+            auto *h = static_cast<BoxHandle *>(tryNativeHandle(ctx.selfValue(), "ov.Sink"));
+            h->last = keel::format("s:{}", ctx.args()[0].toString());
+            return ctx.makeStringValue(h->last.as_ref());
+        };
+        boxTy.methods.push_back(keel::move(m));
+    }
+    NativeFnDef tagI, tagF, tagS, mkSink;
+    tagI.name = keel::String::from("tag");
+    tagI.params.push_back({keel::String::from("x"), keel::String::from("i64"), false, false});
+    tagI.returnTypeText = keel::String::from("str");
+    tagI.contextCallback = [](NativeCallContext &ctx) -> Value {
+        return ctx.makeStringValue(keel::format("i64:{}", ctx.readI64Value(ctx.args()[0])).as_ref());
+    };
+    tagF.name = keel::String::from("tag");
+    tagF.params.push_back({keel::String::from("x"), keel::String::from("f64"), false, false});
+    tagF.returnTypeText = keel::String::from("str");
+    tagF.contextCallback = [](NativeCallContext &ctx) -> Value {
+        return ctx.makeStringValue(keel::format("f64:{}", ctx.readF64Value(ctx.args()[0])).as_ref());
+    };
+    tagS.name = keel::String::from("tag");
+    tagS.params.push_back({keel::String::from("x"), keel::String::from("str"), false, false});
+    tagS.params.push_back({keel::String::from("prefix"), keel::String::from("str"), true, false});
+    tagS.returnTypeText = keel::String::from("str");
+    tagS.contextCallback = [](NativeCallContext &ctx) -> Value {
+        const Value *pf = ctx.posOrNamedArg(1u, "prefix");
+        const keel::String pfx = pf ? pf->toString() : keel::String{};
+        return ctx.makeStringValue(keel::format("str:{}{}", pfx, ctx.args()[0].toString()).as_ref());
+    };
+    mkSink.name = keel::String::from("makeSink");
+    mkSink.returnTypeText = keel::String::from("ov.Sink");
+    mkSink.contextCallback = [](NativeCallContext &) -> Value {
+        return makeNativeHandle("ov.Sink", keel::make_arc<BoxHandle>());
+    };
+
+    registerNativeModule(eng, NativeModuleBuilder("ov")
+        .opaqueType(keel::move(boxTy))
+        .fnDef(keel::move(tagI))
+        .fnDef(keel::move(tagF))
+        .fnDef(keel::move(tagS))
+        .fnDef(keel::move(mkSink))
+        .build());
+
+    keel::String out;
+    auto prev = eng.swapOutputFunc([&out](keel::StringRef s) { out.append(s); });
+    const keel::StringRef src = R"(
+        ov = use("ov");
+        print(ov.tag(i64(7)), ov.tag(2.5), ov.tag("hi", .prefix = "p:"));
+        sk = ov.makeSink();
+        print(sk.put(i64(9)), sk.put("ok"));
+    )";
+    auto r = evalSourceSafe(eng, src);
+    eng.setOutputFunc(keel::move(prev));
+    ASSERT_TRUE(r.ok) << r.errorMessage.c_str();
+    EXPECT_EQ(out, "i64:7 f64:2.5 str:p:hi\ni:9 s:ok\n");
+
+    // Negative compile-time check: bool matches none of tag(i64), tag(f64), tag(str, .prefix?)
+    auto rBad = evalSourceSafe(eng, R"(
+        ov = use("ov");
+        x = ov.tag(true);
+    )");
+    EXPECT_FALSE(rBad.ok);
 }
 
 TEST(Stage2JsonBinTest, JsonEdgeCasesNonFiniteComplexColumnAndAny)

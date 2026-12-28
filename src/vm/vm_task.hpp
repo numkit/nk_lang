@@ -7,11 +7,11 @@
 #include <keel/sync.h>
 #include <keel/thread.h>
 #include "vm/payloads.hpp"
+#include <numkit/nk_lang/lang.hpp>
 
 namespace numkit::nk_lang {
 
 struct CompiledProgram;
-class UiHost;
 
 struct TaskChannelState
 {
@@ -30,9 +30,10 @@ struct TaskChannelState
     keel::u32 rdvWaitReceivers = 0u;
     keel::u32 rdvWaitSenders = 0u;
     keel::CondVar rdvTakenCv;
-    UiHost *uiHost = nullptr;
+    EventWakeFn wakeFn = nullptr;
+    void *wakeCtx = nullptr;
 
-    explicit TaskChannelState(keel::i64 cap, UiHost *ui);
+    explicit TaskChannelState(keel::i64 cap, EventWakeFn wfn, void *wctx);
     void send(const Value &v);
     bool trySend(const Value &v);
     bool sendTimeout(const Value &v, keel::f64 seconds);
@@ -108,7 +109,7 @@ struct TaskHandlePayload final : BasePayload
     [[nodiscard]] keel::StringRef concreteClassName() const noexcept override { return "task.Handle"; }
 };
 
-[[nodiscard]] Value makeTaskChannel(TypeId elemType, keel::i64 capacity, UiHost *uiHost);
+[[nodiscard]] Value makeTaskChannel(TypeId elemType, keel::i64 capacity, EventWakeFn wakeFn, void *wakeCtx);
 [[nodiscard]] Value makeTaskMutex(TypeId innerType, const Value &initial);
 [[nodiscard]] Value makeTaskHandle(TypeId retType, keel::Arc<TaskShared> shared);
 [[nodiscard]] Value detachValueForSend(const Value &v, keel::Allocator *alloc = nullptr);

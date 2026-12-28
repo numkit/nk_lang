@@ -193,12 +193,16 @@ public:
     Value evalBinPack(TypeId staticTy, keel::ArrayRef<Value> args, keel::ArrayRef<keel::String> argNames);
     keel::Array<Value> evalBinUnpack(TypeId targetTy, keel::ArrayRef<Value> args,
                                      keel::ArrayRef<keel::String> argNames, keel::u32 nRequested);
-    keel::Array<Value> callUiStdMod(keel::StringRef fnName, keel::ArrayRef<Value> args,
-                                    keel::ArrayRef<keel::String> argNames, keel::u32 nRequested);
     keel::Array<Value> callIoStdMod(keel::StringRef fnName, keel::ArrayRef<Value> args,
                                     keel::u32 nRequested, bool &outHandled);
-    keel::Array<Value> callUiCanvasMethod(Value &self, keel::StringRef method,
-                                          keel::ArrayRef<Value> args, keel::ArrayRef<keel::String> argNames);
+    keel::Array<Value> callNativeModuleFn(const NativeModuleDef &nm, keel::StringRef modName,
+                                          keel::StringRef fnName, keel::ArrayRef<Value> args,
+                                          keel::ArrayRef<keel::String> argNames,
+                                          keel::u32 nRequested, TypeId retType);
+    keel::Array<Value> callNativeHandleMethod(Value &self, keel::StringRef method,
+                                              keel::ArrayRef<Value> args,
+                                              keel::ArrayRef<keel::String> argNames,
+                                              keel::u32 nRequested, TypeId retType = kTypeInvalid);
     keel::Array<Value> callMethod(Value &self, keel::StringRef method,
                                   keel::ArrayRef<Value> args, keel::ArrayRef<keel::String> argNames,
                                   keel::u32 nRequested, TypeId typeArg = kTypeInvalid);
@@ -258,7 +262,10 @@ public:
             c.rootStackOffset = 0u;
         }
     }
-    void resetUiFrameCounters() noexcept;
+    void resetCallSiteCounters() noexcept { callSiteHits_.clear(); }
+    [[nodiscard]] keel::u64 nextCallSiteId();
+    [[nodiscard]] EngineImpl &engineImplRef() noexcept { return eng_; }
+    [[nodiscard]] const CompiledProgram *compiledProg() const noexcept { return prog_; }
 
 private:
     void prepareProgram(const CompiledProgram &prog);
@@ -295,7 +302,7 @@ private:
     bool allowInternal_ = false;
     Value result_;
     keel::Array<keel::String> registeredCbNames_;
-    keel::HashMap<keel::u64, keel::u32> uiSiteCounters_;
+    keel::HashMap<keel::u64, keel::u32> callSiteHits_;
 };
 
 [[nodiscard]] Value makeRefHandle(keel::Arc<RefCell> cell);

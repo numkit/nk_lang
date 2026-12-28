@@ -1,5 +1,5 @@
 // src/vm/lang_backend.cpp
-// Implements ILanguageBackend + IDebugSessionBackend for .nk, owning Vm and UiHost.
+// Implements ILanguageBackend + IDebugSessionBackend for .nk, owning Vm and wake hook.
 #include "vm/lang_backend.hpp"
 #include "compiler/compile.hpp"
 #include "vm/vm.hpp"
@@ -400,6 +400,8 @@ LangBackend::~LangBackend() = default;
 
 void LangBackend::shutdown() noexcept
 {
+    wakeFn_ = nullptr;
+    wakeCtx_ = nullptr;
     if (vm_) vm_->cancelAndJoinBackgroundTasks();
 }
 
@@ -480,6 +482,21 @@ void install(Engine &engine)
 void ensureInstalled(Engine &engine)
 {
     install(engine);
+}
+
+void setEventWakeHook(Engine &engine, EventWakeFn fn, void *ctx) noexcept
+{
+    if (auto *b = static_cast<LangBackend *>(engine.findLanguageBackend("nk"))) {
+        b->setEventWakeHook(fn, ctx);
+    } else if (fn) {
+        backendOf(engine).setEventWakeHook(fn, ctx);
+    }
+}
+
+void triggerEventWake(const Engine &engine) noexcept
+{
+    if (const auto *b = findBackend(engine))
+        b->triggerWake();
 }
 
 LangBackend &backendOf(Engine &engine)

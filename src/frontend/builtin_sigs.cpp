@@ -118,28 +118,6 @@ constexpr StdModEntry kStdModFns[] = {
     {"json", {"decode", BuiltinKind::GenericBuiltin, true, false, false, false, false, false, 1, 1, kTypeInvalid, kTypeInvalid, false, false, 1, {"text"}, 1}},
     {"bin", {"pack", BuiltinKind::GenericBuiltin, true, false, true, false, false, false, 1, 3, kTypeInvalid, kTypeInvalid, false, false, 0, {"val", "endian", "align"}, 3}},
     {"bin", {"unpack", BuiltinKind::GenericBuiltin, true, false, true, false, false, true, 1, 4, kTypeInvalid, kTypeI64, false, false, 1, {"bytes", "offset", "endian", "align"}, 4}},
-    // ui containers (trailing ref<fn()>) & controls
-    {"ui", {"Card", BuiltinKind::ModuleFn, false, false, true, false, true, false, 0, 1, kTypeVoid, kTypeInvalid, true, false, 0, {"gap", "padding", "border"}, 3}},
-    {"ui", {"Row", BuiltinKind::ModuleFn, false, false, true, false, true, false, 0, 1, kTypeVoid, kTypeInvalid, true, false, 0, {"gap", "padding"}, 2}},
-    {"ui", {"Column", BuiltinKind::ModuleFn, false, false, true, false, true, false, 0, 1, kTypeVoid, kTypeInvalid, true, false, 0, {"gap", "padding"}, 2}},
-    {"ui", {"SplitView", BuiltinKind::ModuleFn, false, false, true, false, true, false, 0, 2, kTypeVoid, kTypeInvalid, true, false, 0, {"ratio", "vertical"}, 2}},
-    {"ui", {"TabBar", BuiltinKind::ModuleFn, false, false, true, false, true, false, 0, 1, kTypeVoid, kTypeInvalid, true, false, 0, {}, 0}},
-    {"ui", {"Tab", BuiltinKind::ModuleFn, false, false, true, false, true, false, 1, 2, kTypeVoid, kTypeInvalid, true, false, 0, {"title"}, 1}},
-    {"ui", {"Modal", BuiltinKind::ModuleFn, false, false, true, false, true, false, 0, 1, kTypeVoid, kTypeInvalid, true, false, 0, {"title", "onClose"}, 2}},
-    {"ui", {"ScrollArea", BuiltinKind::ModuleFn, false, false, true, false, true, false, 0, 4, kTypeVoid, kTypeInvalid, true, false, 0, {"gap", "padding", "height", "maxHeight"}, 4}},
-    {"ui", {"Heading", BuiltinKind::ModuleFn, false, false, true, false, true, false, 1, 2, kTypeVoid, kTypeInvalid, false, false, 0, {"text", "level"}, 2}},
-    {"ui", {"Label", BuiltinKind::ModuleFn, false, false, true, false, true, false, 1, 1, kTypeVoid, kTypeInvalid, false, false, 0, {"text"}, 1}},
-    {"ui", {"Button", BuiltinKind::ModuleFn, false, false, true, false, false, false, 1, 3, kTypeBool, kTypeInvalid, false, false, 0, {"label", "icon", "variant"}, 3}},
-    {"ui", {"Slider", BuiltinKind::ModuleFn, false, false, true, false, false, false, 3, 4, kTypeBool, kTypeInvalid, false, false, 0, {"value", "min", "max", "format"}, 4}},
-    {"ui", {"StepSlider", BuiltinKind::ModuleFn, false, false, true, false, false, false, 3, 5, kTypeBool, kTypeInvalid, false, false, 0, {"value", "min", "max", "step", "format"}, 5}},
-    {"ui", {"Switch", BuiltinKind::ModuleFn, false, false, true, false, false, false, 1, 2, kTypeBool, kTypeInvalid, false, false, 0, {"value", "label"}, 2}},
-    {"ui", {"Checkbox", BuiltinKind::ModuleFn, false, false, true, false, false, false, 1, 2, kTypeBool, kTypeInvalid, false, false, 0, {"value", "label"}, 2}},
-    {"ui", {"InputField", BuiltinKind::ModuleFn, false, false, true, false, false, false, 1, 2, kTypeBool, kTypeInvalid, false, false, 0, {"value", "placeholder"}, 2}},
-    {"ui", {"Select", BuiltinKind::ModuleFn, false, false, true, false, false, false, 2, 3, kTypeBool, kTypeInvalid, false, false, 0, {"value", "items", "placeholder"}, 3}},
-    {"ui", {"CanvasWidget", BuiltinKind::ModuleFn, false, false, true, false, true, false, 0, 2, kTypeVoid, kTypeInvalid, false, false, 0, {"height", "width", "draw"}, 3}},
-    {"ui", {"run", BuiltinKind::ModuleFn, false, false, true, false, true, false, 1, 5, kTypeVoid, kTypeInvalid, false, false, 0, {"app", "title", "width", "height", "maxFrames"}, 5}},
-    {"ui", {"wake", BuiltinKind::ModuleFn, false, false, false, false, true, false, 0, 0, kTypeVoid, kTypeInvalid, false, false, 0, {}, 0}},
-    {"ui", {"toast", BuiltinKind::ModuleFn, false, false, true, false, true, false, 1, 2, kTypeVoid, kTypeInvalid, false, false, 0, {"message", "variant"}, 2}},
     // task
     {"task", {"spawn", BuiltinKind::GenericBuiltin, false, false, false, false, false, false, 1, 1, kTypeInvalid, kTypeInvalid, false, false, 0, {"fn"}, 1}},
     {"task", {"parMap", BuiltinKind::GenericBuiltin, false, false, false, false, false, false, 2, 3, kTypeInvalid, kTypeInvalid, false, false, 0, {"src", "fn", "workers"}, 3}},
@@ -207,10 +185,6 @@ constexpr HandleMethodEntry kHandleMethods[] = {
     {"io.File", {"write", true, false, false, 1, 1, kTypeVoid, false, false, {"data"}, 1}},
     {"io.File", {"flush", true, false, false, 0, 0, kTypeVoid, false, false, {}, 0}},
     {"io.File", {"lines", true, false, false, 0, 0, kTypeInvalid, false, false, {}, 0}},
-    {"ui.Canvas", {"fillRoundedRect", true, false, false, 1, 3, kTypeVoid, true, false, {"rect", "radius", "color"}, 3}},
-    {"ui.Canvas", {"strokePolyline", true, false, false, 2, 7, kTypeVoid, true, false, {"rect", "data", "gridDivs", "minY", "maxY", "color", "lineWidth"}, 7}},
-    {"ui.Canvas", {"drawText", true, false, false, 2, 5, kTypeVoid, true, false, {"rect", "text", "color", "fontSize", "align"}, 5}},
-    {"ui.Canvas", {"fillRect", true, false, false, 1, 2, kTypeVoid, true, false, {"rect", "color"}, 2}},
     {"task.Handle", {"join", true, false, false, 0, 0, kTypeInvalid, false, false, {}, 0}},
     {"task.Handle", {"cancel", true, false, false, 0, 0, kTypeVoid, false, false, {}, 0}},
     {"task.Handle", {"isDone", true, false, false, 0, 0, kTypeBool, false, false, {}, 0}},
@@ -278,7 +252,7 @@ const BuiltinFnSpec *findPreludeFn(keel::StringRef name) noexcept
 bool isStdModuleName(keel::StringRef name) noexcept
 {
     static constexpr keel::StringRef kMods[] = {
-        "io", "json", "bin", "ui", "task", "ffi",
+        "io", "json", "bin", "task", "ffi",
     };
     for (keel::StringRef m : kMods) {
         if (m == name) return true;
@@ -297,7 +271,6 @@ const BuiltinFnSpec *findStdModuleFn(keel::StringRef modName, keel::StringRef fn
 bool isStdModuleType(keel::StringRef modName, keel::StringRef typeName) noexcept
 {
     if (modName == "io") return typeName == "File";
-    if (modName == "ui") return typeName == "Canvas" || typeName == "Rect";
     if (modName == "task") return typeName == "Handle" || typeName == "Channel" || typeName == "Mutex";
     if (modName == "ffi") return typeName == "Lib" || typeName == "Ptr" || typeName == "CPtr" || typeName == "Callback";
     return false;

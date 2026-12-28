@@ -1,6 +1,6 @@
 #pragma once
 // src/vm/lang_backend.hpp
-// Internal bridge exposing Vm & UiHost owned by the registered LangBackend.
+// Internal bridge exposing Vm & event wake hook owned by the registered LangBackend.
 
 #include <keel/hash_map.h>
 #include <keel/smart_ptr.h>
@@ -12,7 +12,6 @@
 namespace numkit::nk_lang {
 
 struct ResolveOptions;
-class UiHost;
 class Vm;
 
 class LangBackend final : public ILanguageBackend
@@ -41,8 +40,10 @@ public:
 
     Vm &vm() noexcept { return *vm_; }
     const Vm &vm() const noexcept { return *vm_; }
-    UiHost *uiHost() const noexcept { return uiHost_; }
-    void setUiHost(UiHost *h) noexcept { uiHost_ = h; }
+    EventWakeFn wakeFn() const noexcept { return wakeFn_; }
+    void *wakeCtx() const noexcept { return wakeCtx_; }
+    void setEventWakeHook(EventWakeFn fn, void *ctx) noexcept { wakeFn_ = fn; wakeCtx_ = ctx; }
+    void triggerWake() const noexcept { if (wakeFn_) wakeFn_(wakeCtx_); }
 
     void registerNativeModule(NativeModuleDef &&mod);
     void unregisterNativeModule(keel::StringRef name);
@@ -55,7 +56,8 @@ public:
 private:
     Engine &eng_;
     keel::UniquePtr<Vm> vm_;
-    UiHost *uiHost_ = nullptr;
+    EventWakeFn wakeFn_ = nullptr;
+    void *wakeCtx_ = nullptr;
     keel::HashMap<keel::String, NativeModuleDef> nativeModules_;
 };
 

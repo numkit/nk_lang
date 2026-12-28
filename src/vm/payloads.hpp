@@ -9,6 +9,7 @@
 #include <keel/hash_map.h>
 #include <keel/io.h>
 #include <keel/string.h>
+#include <numkit/nk_lang/native_module.hpp>
 #include <numkit/nk_lang/sema_types.hpp>
 #include <numkit/engine/types.hpp>
 #include <numkit/sys/vfs.hpp>
@@ -19,13 +20,29 @@
 namespace numkit::nk_lang {
 
 enum class PayloadTag : keel::u8 {
-    Struct, Enum, ErrorVal, Range, List, Dict, Box, Iter, Closure, BoxedMat, IoFile, UiCanvas,
+    Struct, Enum, ErrorVal, Range, List, Dict, Box, Iter, Closure, BoxedMat, IoFile, NativeHandle,
     TaskHandle, TaskChannel, TaskMutex, FfiLib, FfiPtr, FfiBoundFn, FfiCallback,
 };
 
 struct BasePayload : NativePayload
 {
     [[nodiscard]] virtual PayloadTag tag() const noexcept = 0;
+};
+
+struct NativeHandlePayload final : BasePayload
+{
+    keel::String qualifiedTag;
+    keel::Arc<NativeHandleObject> obj;
+
+    [[nodiscard]] PayloadTag tag() const noexcept override { return PayloadTag::NativeHandle; }
+    [[nodiscard]] keel::Arc<NativePayload> clone(keel::Allocator *) const override
+    {
+        auto cp = keel::make_arc<NativeHandlePayload>();
+        cp->qualifiedTag = qualifiedTag.clone();
+        cp->obj = obj;
+        return cp;
+    }
+    [[nodiscard]] keel::StringRef concreteClassName() const noexcept override { return qualifiedTag.as_ref(); }
 };
 
 [[nodiscard]] const BasePayload *tryPayload(const Value &v) noexcept;

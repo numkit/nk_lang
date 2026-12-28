@@ -62,8 +62,8 @@ keel::Array<Value> Vm::callMethod(Value &self, keel::StringRef method,
 
     // Struct methods compiled into CompiledProgram
     if (const auto *bp = tryPayload(self)) {
-        if (bp->tag() == PayloadTag::UiCanvas)
-            return callUiCanvasMethod(self, method, args, argNames);
+        if (bp->tag() == PayloadTag::NativeHandle)
+            return callNativeHandleMethod(self, method, args, argNames, nRequested);
         if (bp->tag() == PayloadTag::TaskHandle || bp->tag() == PayloadTag::TaskChannel
             || bp->tag() == PayloadTag::TaskMutex)
             return callTaskMethod(self, method, args, argNames, nRequested);

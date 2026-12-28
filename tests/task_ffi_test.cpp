@@ -5,8 +5,8 @@
 #include <keel/atomic.h>
 #include <keel/format.h>
 #include <numkit/engine/engine.hpp>
+#include <numkit/nk_lang/lang.hpp>
 #include <numkit/nk_lang/runtime.hpp>
-#include <numkit/nk_lang/ui_host.hpp>
 #include "vm/payloads.hpp"
 
 namespace {
@@ -14,30 +14,9 @@ namespace {
 using namespace numkit;
 using namespace numkit::nk_lang;
 
-struct CountingUiHost final : UiHost {
-    keel::Atomic<keel::i32> wakes{0};
-    void run(const UiRunOpts &, keel::FunctionRef<void()>) override {}
-    void wake() noexcept override { wakes.fetch_add(1, keel::MemoryOrder::Relaxed); }
-    void toast(keel::StringRef, keel::StringRef) override {}
-    void card(keel::u64, const UiBoxOpts &, keel::FunctionRef<void()>) override {}
-    void row(keel::u64, const UiBoxOpts &, keel::FunctionRef<void()>) override {}
-    void column(keel::u64, const UiBoxOpts &, keel::FunctionRef<void()>) override {}
-    void splitView(keel::u64, keel::f64, bool, keel::FunctionRef<void()>) override {}
-    void tabBar(keel::u64, keel::FunctionRef<void()>) override {}
-    void tab(keel::u64, keel::StringRef, keel::FunctionRef<void()>) override {}
-    void modal(keel::u64, keel::StringRef, keel::FunctionRef<void()>, keel::FunctionRef<void()>) override {}
-    void scrollArea(keel::u64, const UiBoxOpts &, keel::FunctionRef<void()>) override {}
-    void heading(keel::u64, keel::StringRef, keel::i64) override {}
-    void label(keel::u64, keel::StringRef) override {}
-    bool button(keel::u64, keel::StringRef, keel::StringRef, keel::StringRef) override { return false; }
-    bool slider(keel::u64, keel::f64 &, keel::f64, keel::f64, keel::StringRef) override { return false; }
-    bool stepSlider(keel::u64, keel::f64 &, keel::f64, keel::f64, keel::f64, keel::StringRef) override { return false; }
-    bool toggleSwitch(keel::u64, bool &, keel::StringRef) override { return false; }
-    bool checkbox(keel::u64, bool &, keel::StringRef) override { return false; }
-    bool inputField(keel::u64, keel::String &, keel::StringRef) override { return false; }
-    bool select(keel::u64, keel::i64 &, keel::ArrayRef<keel::String>, keel::StringRef) override { return false; }
-    void canvasWidget(keel::u64, keel::f64, keel::f64, keel::FunctionRef<void(UiCanvas &, const UiRect &)>) override {}
-};
+void bumpWakeCount(void *ctx) noexcept {
+    static_cast<keel::Atomic<keel::i32> *>(ctx)->fetch_add(1, keel::MemoryOrder::Relaxed);
+}
 
 Engine::EvalResult runNk(Engine &eng, keel::StringRef src) {
     return evalSourceSafe(eng, src);
@@ -339,10 +318,10 @@ return caughtCancel && x1 == 1 && x2 == 7 && x3 == 8;
     EXPECT_TRUE(rf.value.toBool());
 }
 
-TEST(TaskFfiVm, MutexWithLockAndUiWakeAndPinnedIsolation) {
+TEST(TaskFfiVm, MutexWithLockAndEventWakeAndPinnedIsolation) {
     Engine eng;
-    CountingUiHost ui;
-    setUiHost(eng, &ui);
+    keel::Atomic<keel::i32> wakes{0};
+    setEventWakeHook(eng, &bumpWakeCount, &wakes);
     auto r = runNk(eng, R"(
 task = use("task");
 m = task.Mutex<i64>(0);
@@ -380,7 +359,8 @@ return val == 100 && got != none && pinM[1] == 777.0 && pinGot != none;
 )");
     ASSERT_TRUE(r.ok) << "line " << r.errorLine << ":" << r.errorCol << " " << r.errorMessage.c_str();
     EXPECT_TRUE(r.value.toBool());
-    EXPECT_GT(ui.wakes.load(keel::MemoryOrder::Relaxed), 0);
+    EXPECT_GT(wakes.load(keel::MemoryOrder::Relaxed), 0);
+    setEventWakeHook(eng, nullptr, nullptr);
 }
 
 TEST(TaskFfiVm, MutexDeductionStructDetachAndEngineTeardown) {

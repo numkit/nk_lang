@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <numkit/nk_lang/native_module.hpp>
 #include <numkit/nk_lang/resolver.hpp>
 
 namespace {
@@ -277,13 +278,22 @@ TEST(ResolverFlowTest, AuditScopeDefiniteAssignAndBorrowLiveness)
         << dumpDiags(splitDef.diagnostics).c_str();
 
     // Trailing block executes 0..N times: does NOT satisfy definite assignment.
+    keel::HashMap<keel::String, NativeModuleDef> layMods;
+    {
+        NativeModuleDef m; m.name = keel::String::from("layout");
+        NativeFnDef f; f.name = keel::String::from("Box"); f.returnTypeText = keel::String::from("void"); f.acceptsTrailingBlock = true;
+        m.functions.push_back(keel::move(f));
+        layMods.put(keel::String::from("layout"), keel::move(m));
+    }
+    ResolveOptions layRo;
+    layRo.nativeModules = &layMods;
     auto daTrailBad = resolveSource(
-        "ui = use(\"ui\");\n"
+        "lay = use(\"layout\");\n"
         "f = fn() i64 {\n"
         "    x: i64;\n"
-        "    ui.Card() { x = 1; }\n"
+        "    lay.Box() { x = 1; }\n"
         "    return x;\n"
-        "}\n");
+        "}\n", layRo);
     EXPECT_TRUE(hasErrorCode(daTrailBad.diagnostics, "nk:resolve:unassigned_var"))
         << dumpDiags(daTrailBad.diagnostics).c_str();
 

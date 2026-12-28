@@ -193,48 +193,9 @@ keel::Array<Value> Vm::callStdMod(keel::StringRef modName, keel::StringRef fnNam
         if (fnName == "unpack") return evalBinUnpack(typeArg, args, argNames, nRequested);
         throw Error(keel::format("Unknown bin function '{}'", fnName), 0, 0, "", "", "nk:unknown_member");
     }
-    if (modName == "ui") {
-        return callUiStdMod(fnName, args, argNames, nRequested);
-    }
     if (const LangBackend *lb = findBackend(eng_.facade)) {
         if (const NativeModuleDef *nm = lb->findNativeModule(modName)) {
-            const NativeFnDef *nf = nm->findFn(fnName);
-            if (!nf)
-                throw Error(keel::format("Module '{}' has no function '{}'", modName, fnName), 0, 0, "", "", "nk:unknown_member");
-            bool hasNamed = false;
-            for (keel::usize i = 0u; i < argNames.size(); ++i) {
-                if (!argNames[i].empty()) {
-                    hasNamed = true;
-                    break;
-                }
-            }
-            Value v = Value::none();
-            if (hasNamed && !nf->params.empty()) {
-                keel::Array<Value> ordered;
-                ordered.resize(nf->params.size(), Value::none());
-                keel::usize pos = 0u;
-                for (keel::usize i = 0u; i < args.size(); ++i) {
-                    const keel::StringRef nmArg = (i < argNames.size()) ? argNames[i].as_ref() : keel::StringRef{};
-                    if (!nmArg.empty()) {
-                        for (keel::usize p = 0u; p < nf->params.size(); ++p) {
-                            if (nf->params[p].name.as_ref() == nmArg) {
-                                ordered[p] = args[i];
-                                break;
-                            }
-                        }
-                    } else if (pos < nf->params.size()) {
-                        ordered[pos++] = args[i];
-                    }
-                }
-                v = nf->callback ? nf->callback(ordered.as_ref()) : Value::none();
-            } else {
-                v = nf->callback ? nf->callback(args) : Value::none();
-            }
-            if (prog_ && retType != kTypeInvalid) {
-                stampNativeReturnType(prog_->types, v, retType);
-            }
-            if (nRequested > 0u) out.push_back(keel::move(v));
-            return out;
+            return callNativeModuleFn(*nm, modName, fnName, args, argNames, nRequested, retType);
         }
     }
 

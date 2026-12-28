@@ -5,7 +5,6 @@
 #include <keel/format.h>
 #include <keel/math.h>
 #include <keel/time.h>
-#include <numkit/nk_lang/ui_host.hpp>
 #include <numkit/value/error.hpp>
 
 namespace numkit::nk_lang {
@@ -99,7 +98,7 @@ bool needsSendDetach(const Value &v) noexcept
     }
 }
 
-void wakeUiHostIfAny(UiHost *ui) noexcept { if (ui) ui->wake(); }
+void invokeWakeHook(EventWakeFn fn, void *ctx) noexcept { if (fn) fn(ctx); }
 
 Value clearCancelFlagOnErrorVal(const Value &errVal)
 {
@@ -230,7 +229,7 @@ Value detachValueForSend(const Value &v, keel::Allocator *alloc)
     }
 }
 
-TaskChannelState::TaskChannelState(keel::i64 cap, UiHost *ui) : capacity(cap), uiHost(ui)
+TaskChannelState::TaskChannelState(keel::i64 cap, EventWakeFn wfn, void *wctx) : capacity(cap), wakeFn(wfn), wakeCtx(wctx)
 {
     if (capacity < 0)
         throw Error("task.Channel capacity must be >= 0", 0, 0, "", "", "task:invalid_capacity");
@@ -248,7 +247,7 @@ void TaskChannelState::send(const Value &v)
             if (!hasRendezvousItem) {
                 rendezvousVal = msg; hasRendezvousItem = true; rendezvousTaken = false;
                 if (rdvWaitReceivers > 0u) notEmptyCv.notify_one();
-                wakeUiHostIfAny(uiHost);
+                invokeWakeHook(wakeFn, wakeCtx);
                 while (!rendezvousTaken && !isClosed()) rdvTakenCv.wait(lk);
                 if (rendezvousTaken) return;
                 hasRendezvousItem = false; rendezvousVal = Value();
@@ -263,7 +262,7 @@ void TaskChannelState::send(const Value &v)
             keel::LockGuard<keel::Mutex> lk(waitMtx);
             notEmptyCv.notify_one();
         }
-        wakeUiHostIfAny(uiHost);
+        invokeWakeHook(wakeFn, wakeCtx);
         return;
     }
     keel::UniqueLock<keel::Mutex> lk(waitMtx);
@@ -276,7 +275,7 @@ void TaskChannelState::send(const Value &v)
         if (ring.try_push(msg)) {
             waitingSenders.fetch_sub(1u, keel::MemoryOrder::AcqRel);
             notEmptyCv.notify_one();
-            wakeUiHostIfAny(uiHost);
+            invokeWakeHook(wakeFn, wakeCtx);
             return;
         }
         notFullCv.wait(lk);
@@ -291,7 +290,7 @@ bool TaskChannelState::trySend(const Value &v)
         keel::LockGuard<keel::Mutex> lk(waitMtx);
         if (isClosed() || hasRendezvousItem || rdvWaitReceivers == 0u) return false;
         rendezvousVal = msg; hasRendezvousItem = true; rendezvousTaken = false;
-        notEmptyCv.notify_one(); wakeUiHostIfAny(uiHost);
+        notEmptyCv.notify_one(); invokeWakeHook(wakeFn, wakeCtx);
         return true;
     }
     if (!ring.try_push(keel::move(msg))) return false;
@@ -299,7 +298,7 @@ bool TaskChannelState::trySend(const Value &v)
         keel::LockGuard<keel::Mutex> lk(waitMtx);
         notEmptyCv.notify_one();
     }
-    wakeUiHostIfAny(uiHost);
+    invokeWakeHook(wakeFn, wakeCtx);
     return true;
 }
 
@@ -317,7 +316,7 @@ bool TaskChannelState::sendTimeout(const Value &v, keel::f64 seconds)
             if (!hasRendezvousItem) {
                 rendezvousVal = msg; hasRendezvousItem = true; rendezvousTaken = false;
                 if (rdvWaitReceivers > 0u) notEmptyCv.notify_one();
-                wakeUiHostIfAny(uiHost);
+                invokeWakeHook(wakeFn, wakeCtx);
                 while (!rendezvousTaken && !isClosed()) {
                     const keel::u64 now = keel::monotonic_ns();
                     if (now >= deadline) { hasRendezvousItem = false; rendezvousVal = Value(); return false; }
@@ -337,7 +336,7 @@ bool TaskChannelState::sendTimeout(const Value &v, keel::f64 seconds)
         if (isClosed()) { waitingSenders.fetch_sub(1u, keel::MemoryOrder::AcqRel); return false; }
         if (ring.try_push(msg)) {
             waitingSenders.fetch_sub(1u, keel::MemoryOrder::AcqRel);
-            notEmptyCv.notify_one(); wakeUiHostIfAny(uiHost);
+            notEmptyCv.notify_one(); invokeWakeHook(wakeFn, wakeCtx);
             return true;
         }
         const keel::u64 now = keel::monotonic_ns();
@@ -449,7 +448,7 @@ void TaskChannelState::close() noexcept
     notEmptyCv.notify_all();
     notFullCv.notify_all();
     rdvTakenCv.notify_all();
-    wakeUiHostIfAny(uiHost);
+    invokeWakeHook(wakeFn, wakeCtx);
 }
 
 keel::Arc<NativePayload> TaskChannelPayload::clone(keel::Allocator *) const
@@ -548,11 +547,11 @@ keel::Arc<NativePayload> TaskHandlePayload::clone(keel::Allocator *) const
     return cp;
 }
 
-Value makeTaskChannel(TypeId elemType, keel::i64 capacity, UiHost *uiHost)
+Value makeTaskChannel(TypeId elemType, keel::i64 capacity, EventWakeFn wakeFn, void *wakeCtx)
 {
     auto p = keel::make_arc<TaskChannelPayload>();
     p->elemType = elemType;
-    p->state = keel::make_arc<TaskChannelState>(capacity, uiHost);
+    p->state = keel::make_arc<TaskChannelState>(capacity, wakeFn, wakeCtx);
     return wrapTaskPayload("__nk_task.Channel", p);
 }
 

@@ -2,6 +2,7 @@
 
 #include <numkit/engine/engine.hpp>
 #include <numkit/nk_lang/lang.hpp>
+#include <numkit/nk_lang/native_module.hpp>
 #include <numkit/nk_lang/resolver.hpp>
 #include <numkit/nk_lang/runtime.hpp>
 
@@ -42,7 +43,7 @@ TEST(ResolverTest, ReferenceAnalyzerAppResolvesCleanly)
 {
     const keel::StringRef src =
         "dsp = use(\"dsp\");\n"
-        "ui  = use(\"ui\");\n"
+        "ui  = use(\"layout\");\n"
         "pub SPECTRUM_BINS = 512;\n"
         "pub RangeConfig = struct {\n"
         "    minFreqHz: f64 = 10.0;\n"
@@ -93,7 +94,7 @@ TEST(ResolverTest, ReferenceAnalyzerAppResolvesCleanly)
         "            if ui.Slider(&self.thresholdDb, -100.0, 0.0, .format = \"{:.1f} dB\") {\n"
         "                recomputeSpectrum(self);\n"
         "            }\n"
-        "            ui.CanvasWidget(.height = 180.0, .draw = fn(canvas, rect) {\n"
+        "            ui.SurfaceWidget(.height = 180.0, .draw = fn(canvas, rect) {\n"
         "                n = 64;\n"
         "                canvas.fillRoundedRect(rect, .radius = 6.0, .color = 0x111827FF);\n"
         "                canvas.strokePolyline(rect, self.spectrumDb, .gridDivs = n,\n"
@@ -111,7 +112,80 @@ TEST(ResolverTest, ReferenceAnalyzerAppResolvesCleanly)
         "        }\n"
         "    }\n"
         "}\n";
+    keel::HashMap<keel::String, NativeModuleDef> mockMods;
+    NativeModuleDef layMod;
+    layMod.name = keel::String::from("layout");
+    NativeOpaqueTypeDef surfTy;
+    surfTy.name = keel::String::from("Surface");
+    {
+        NativeFnDef m;
+        m.name = keel::String::from("fillRoundedRect");
+        m.params.push_back({keel::String::from("rect"), keel::String::from("layout.Bounds"), false, false});
+        m.params.push_back({keel::String::from("radius"), keel::String::from("f64"), true, false});
+        m.params.push_back({keel::String::from("color"), keel::String::from("u64"), true, false});
+        m.returnTypeText = keel::String::from("void");
+        surfTy.methods.push_back(keel::move(m));
+    }
+    {
+        NativeFnDef m;
+        m.name = keel::String::from("strokePolyline");
+        m.params.push_back({keel::String::from("rect"), keel::String::from("layout.Bounds"), false, false});
+        m.params.push_back({keel::String::from("data"), keel::String::from("any"), false, false});
+        m.params.push_back({keel::String::from("gridDivs"), keel::String::from("i64"), true, false});
+        m.params.push_back({keel::String::from("minY"), keel::String::from("f64"), true, false});
+        m.params.push_back({keel::String::from("maxY"), keel::String::from("f64"), true, false});
+        m.params.push_back({keel::String::from("color"), keel::String::from("u64"), true, false});
+        m.returnTypeText = keel::String::from("void");
+        surfTy.methods.push_back(keel::move(m));
+    }
+    layMod.opaqueTypes.push_back(keel::move(surfTy));
+    NativeOpaqueTypeDef boundsTy;
+    boundsTy.name = keel::String::from("Bounds");
+    boundsTy.fields.push_back({keel::String::from("x"), keel::String::from("f64")});
+    boundsTy.fields.push_back({keel::String::from("y"), keel::String::from("f64")});
+    boundsTy.fields.push_back({keel::String::from("w"), keel::String::from("f64")});
+    boundsTy.fields.push_back({keel::String::from("h"), keel::String::from("f64")});
+    layMod.opaqueTypes.push_back(keel::move(boundsTy));
+    auto addBox = [&](keel::StringRef nm) {
+        NativeFnDef f; f.name = keel::String::from(nm);
+        f.params.push_back({keel::String::from("gap"), keel::String::from("f64"), true, false});
+        f.params.push_back({keel::String::from("padding"), keel::String::from("f64"), true, false});
+        f.returnTypeText = keel::String::from("void");
+        f.acceptsTrailingBlock = true;
+        layMod.functions.push_back(keel::move(f));
+    };
+    addBox("Card"); addBox("Row");
+    {
+        NativeFnDef f; f.name = keel::String::from("Heading");
+        f.params.push_back({keel::String::from("text"), keel::String::from("str"), false, false});
+        f.returnTypeText = keel::String::from("void");
+        layMod.functions.push_back(keel::move(f));
+    }
+    {
+        NativeFnDef f; f.name = keel::String::from("Button");
+        f.params.push_back({keel::String::from("label"), keel::String::from("str"), false, false});
+        f.returnTypeText = keel::String::from("bool");
+        layMod.functions.push_back(keel::move(f));
+    }
+    {
+        NativeFnDef f; f.name = keel::String::from("Slider");
+        f.params.push_back({keel::String::from("value"), keel::String::from("ref<any>"), false, false});
+        f.params.push_back({keel::String::from("min"), keel::String::from("f64"), false, false});
+        f.params.push_back({keel::String::from("max"), keel::String::from("f64"), false, false});
+        f.params.push_back({keel::String::from("format"), keel::String::from("str"), true, false});
+        f.returnTypeText = keel::String::from("bool");
+        layMod.functions.push_back(keel::move(f));
+    }
+    {
+        NativeFnDef f; f.name = keel::String::from("SurfaceWidget");
+        f.params.push_back({keel::String::from("height"), keel::String::from("f64"), true, false});
+        f.params.push_back({keel::String::from("draw"), keel::String::from("fn(layout.Surface, layout.Bounds) void"), true, false});
+        f.returnTypeText = keel::String::from("void");
+        layMod.functions.push_back(keel::move(f));
+    }
+    mockMods.put(keel::String::from("layout"), keel::move(layMod));
     ResolveOptions ro;
+    ro.nativeModules = &mockMods;
     ro.externalInspector = [](ExternalQueryKind q, keel::StringRef mod, keel::StringRef fn,
                               ExternalFnSig &sig, void *) -> bool {
         if (mod != "dsp") return false;
@@ -304,14 +378,26 @@ TEST(ResolverTest, GenericDeductionTrailingBlockAndMultiReturnTry)
     EXPECT_GE(gp.monomorphs.size(), 1u);
 
     // User trailing-block container taking ref<fn()>
+    keel::HashMap<keel::String, NativeModuleDef> trailMods;
+    {
+        NativeModuleDef m; m.name = keel::String::from("layout");
+        NativeFnDef box; box.name = keel::String::from("Card"); box.returnTypeText = keel::String::from("void"); box.acceptsTrailingBlock = true;
+        NativeFnDef hdr; hdr.name = keel::String::from("Heading");
+        hdr.params.push_back({keel::String::from("t"), keel::String::from("str"), false, false});
+        hdr.returnTypeText = keel::String::from("void");
+        m.functions.push_back(keel::move(box)); m.functions.push_back(keel::move(hdr));
+        trailMods.put(keel::String::from("layout"), keel::move(m));
+    }
+    ResolveOptions trailRo;
+    trailRo.nativeModules = &trailMods;
     ResolvedProgram trailOk = resolveSource(
-        "ui = use(\"ui\");\n"
+        "ui = use(\"layout\");\n"
         "Section = fn(title: str, body: ref<fn()>) {\n"
         "    ui.Card() { ui.Heading(title); body(); }\n"
         "}\n"
         "render = fn() {\n"
         "    Section(\"Hi\") { ui.Heading(\"Body\"); }\n"
-        "}\n");
+        "}\n", trailRo);
     EXPECT_TRUE(trailOk.ok()) << dumpDiags(trailOk.diagnostics).c_str();
 
     // Escaping fn() does NOT accept a trailing block.

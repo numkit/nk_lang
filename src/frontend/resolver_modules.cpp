@@ -244,6 +244,18 @@ ModuleId ResolverCtx::loadStdModule(keel::StringRef name, const Span & /*sp*/)
     if (opts.nativeModules) {
         if (const NativeModuleDef *nmDef = opts.nativeModules->get(name)) {
             registerNativeModuleStructs(id, *nmDef);
+            for (const auto &ot : nmDef->opaqueTypes) {
+                Symbol sym;
+                sym.id = keel::as<SymbolId>(prog.modules[id].symbols.size());
+                sym.kind = SymbolKind::StructType;
+                sym.isPub = true;
+                sym.isPure = true;
+                sym.name = ot.name.clone(alloc);
+                sym.type = prog.types.makeExtHandle(keel::format("{}.{}", name, ot.name));
+                prog.modules[id].allTopSymbols.put(sym.name.clone(alloc), sym.id);
+                prog.modules[id].exports.put(sym.name.clone(alloc), sym.id);
+                prog.modules[id].symbols.push_back(keel::move(sym));
+            }
         }
     }
     return id;
@@ -342,7 +354,11 @@ ModuleId ResolverCtx::loadFileModule(keel::StringRef canonPath, keel::StringRef 
                     sym.type = (cs->type != kTypeInvalid) ? cs->type
                                                             : prog.types.makeExtHandle("ffi.Ptr");
                 } else if (const NativeModuleDef *nm = opts.nativeModules ? opts.nativeModules->get(dep.canonicalPath.as_ref()) : nullptr) {
-                    if (const NativeFnDef *nf = nm->findFn(mem0)) {
+                    if (const NativeOpaqueTypeDef *ot = nm->findOpaqueType(mem0)) {
+                        sym.kind = SymbolKind::StructType;
+                        sym.isPure = true;
+                        sym.type = prog.types.makeExtHandle(keel::format("{}.{}", dep.canonicalPath, mem0));
+                    } else if (const NativeFnDef *nf = nm->findFn(mem0)) {
                         sym.kind = SymbolKind::BuiltinFn;
                         sym.isPure = nf->isPure;
                         keel::Array<SemFnParam> fps;

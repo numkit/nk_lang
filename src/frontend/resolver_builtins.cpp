@@ -51,7 +51,6 @@ ResolvedExprInfo ResolverCtx::resolveBuiltinCall(ModuleId modId, FnContext *fnCt
         keel::discard(resolveAmbiguousCallRow(modId, fnCtx, e->argRows[0]));
 
     // Validate pos_after_named, duplicate_arg, named args, and arity on builtins (§2.4.1).
-    const bool openOptMod = (modName == "ui");
     if (!e->argRows.empty()) {
         const auto &row = e->argRows[0];
         bool seenNamed = false;
@@ -66,7 +65,7 @@ ResolvedExprInfo ResolverCtx::resolveBuiltinCall(ModuleId modId, FnContext *fnCt
                 } else {
                     seenNames.put(arg.name.clone(), keel::u8{1});
                 }
-                if (!spec->isVariadic && !openOptMod && spec->paramCount > 0u) {
+                if (!spec->isVariadic && spec->paramCount > 0u) {
                     bool known = false;
                     for (keel::u8 pi = 0u; pi < spec->paramCount; ++pi) {
                         if (spec->paramNames[pi] == arg.name.as_ref()) { known = true; break; }
@@ -366,14 +365,6 @@ ResolvedExprInfo ResolverCtx::resolveBuiltinCall(ModuleId modId, FnContext *fnCt
         if (argTypes.empty()) {
             for (auto &arg : row.args) {
                 TypeId argExp = kTypeInvalid;
-                if (modName == "ui" && spec->name == "CanvasWidget"
-                    && arg.value && arg.value->kind == ExprKind::FnLit
-                    && (arg.name.empty() || arg.name == "draw")) {
-                    keel::Array<SemFnParam> dps;
-                    dps.push_back({keel::String::from("canvas", alloc), prog.types.makeExtHandle("ui.Canvas"), false});
-                    dps.push_back({keel::String::from("rect", alloc), prog.types.makeExtHandle("ui.Rect"), false});
-                    argExp = prog.types.makeFn(dps.as_ref(), {}, false);
-                }
                 if (modName == "bin" && (spec->name == "pack" || spec->name == "unpack")
                     && arg.value && arg.value->kind == ExprKind::ShortEnumLit) {
                     const keel::StringRef vn = arg.value->strVal.as_ref();
@@ -580,35 +571,6 @@ ResolvedExprInfo ResolverCtx::resolveBuiltinCall(ModuleId modId, FnContext *fnCt
         info.multiTypes.push_back(t0);
         info.multiTypes.push_back(kTypeI64);
         return info;
-    }
-    if (modName == "ui" && !argTypes.empty()) {
-        if (spec->name == "Slider" || spec->name == "StepSlider" || spec->name == "Switch"
-            || spec->name == "Checkbox" || spec->name == "InputField" || spec->name == "Select") {
-            const SemTypeKind ak = prog.types.get(argTypes[0]).kind;
-            if (ak != SemTypeKind::Ref && ak != SemTypeKind::Any && ak != SemTypeKind::Invalid) {
-                emitError(e->span, "nk:resolve:type_mismatch",
-                          "Interactive UI control requires a mutable borrow '&field'");
-            }
-        } else if (spec->name == "run") {
-            const SemType &a0 = prog.types.get(argTypes[0]);
-            bool ok = (a0.kind == SemTypeKind::Any || a0.kind == SemTypeKind::Invalid
-                       || a0.kind == SemTypeKind::Fn);
-            if (a0.kind == SemTypeKind::Ref) {
-                const SemType &inner = prog.types.get(a0.elemType);
-                if (inner.kind == SemTypeKind::Fn || inner.kind == SemTypeKind::Any) {
-                    ok = true;
-                } else if (inner.kind == SemTypeKind::Struct) {
-                    const auto &si = prog.types.structInfo(inner.defIdx);
-                    for (const auto &m : si.methods) {
-                        if (m.name == "view") { ok = true; break; }
-                    }
-                }
-            }
-            if (!ok) {
-                emitError(e->span, "nk:resolve:type_mismatch",
-                          "ui.run expects '&app' where struct defines 'view(self: ref)' or a callable");
-            }
-        }
     }
     if (modName == "io" && spec->name == "open") {
         info.type = prog.types.makeExtHandle("io.File");

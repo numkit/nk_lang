@@ -325,10 +325,8 @@ ResolvedExprInfo ResolverCtx::resolveCall(ModuleId modId, FnContext *fnCtx,
                 if (dot != keel::kInvalidIndex) {
                     const keel::StringRef mn = q.substr(0u, dot);
                     const keel::StringRef fnNm = q.substr(dot + 1u);
-                    if (const NativeModuleDef *nmDef = opts.nativeModules ? opts.nativeModules->get(mn) : nullptr) {
-                        if (const NativeFnDef *nf = nmDef->findFn(fnNm))
-                            return resolveNativeModuleCall(modId, fnCtx, e, loadStdModule(mn, e->span), *nf, mn, fnNm, hasTrailingBlock);
-                    }
+                    if (tryResolveNativeModuleFn(modId, fnCtx, e, kInvalidId, mn, fnNm, hasTrailingBlock, info))
+                        return info;
                     ExternalFnSig extSig;
                     if (opts.externalInspector && opts.externalInspector(ExternalQueryKind::FunctionSig, mn, fnNm, extSig, opts.externalInspectorCtx))
                         return resolveExternalModuleCall(modId, fnCtx, e, mn, fnNm, extSig, hasTrailingBlock);
@@ -358,10 +356,8 @@ ResolvedExprInfo ResolverCtx::resolveCall(ModuleId modId, FnContext *fnCtx,
                                           "Trailing block requires the last parameter to have type 'ref<fn()>'");
                             return resolveBuiltinCall(modId, fnCtx, e, bf, dep.canonicalPath.as_ref(), expectedType);
                         }
-                        if (const NativeModuleDef *nmDef = opts.nativeModules ? opts.nativeModules->get(dep.canonicalPath.as_ref()) : nullptr) {
-                            if (const NativeFnDef *nf = nmDef->findFn(member))
-                                return resolveNativeModuleCall(modId, fnCtx, e, ms->targetModuleId, *nf, dep.canonicalPath.as_ref(), member, hasTrailingBlock);
-                        }
+                        if (tryResolveNativeModuleFn(modId, fnCtx, e, ms->targetModuleId, dep.canonicalPath.as_ref(), member, hasTrailingBlock, info))
+                            return info;
                         if (ExternalFnSig extSig; opts.externalInspector && opts.externalInspector(ExternalQueryKind::FunctionSig, dep.canonicalPath.as_ref(), member, extSig, opts.externalInspectorCtx))
                             return resolveExternalModuleCall(modId, fnCtx, e, dep.canonicalPath.as_ref(), member, extSig, hasTrailingBlock);
                         emitError(e->span, "nk:resolve:unknown_member",
@@ -506,6 +502,8 @@ ResolvedExprInfo ResolverCtx::resolveCall(ModuleId modId, FnContext *fnCtx,
                     : (ot.handleTag.as_ref() == "task.Channel" && !ot.typeArgs.empty() ? prog.types.makeOpt(ot.typeArgs[0]) : kTypeAny)));
                 return info;
             }
+            if (tryResolveNativeHandleMethod(modId, fnCtx, e, ot.handleTag.as_ref(), member, hasTrailingBlock, info))
+                return info;
         }
         if (const auto *cm = findCoreMethod(ot.kind, member, false)) {
             if (!e->argRows.empty()) {
