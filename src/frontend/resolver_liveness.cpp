@@ -451,6 +451,20 @@ void ResolverCtx::resolveModuleBodies(ModuleId modId)
     FnContext mainCtx;
     mainCtx.fnDepth = 0u;
     mainCtx.isScriptMain = true;
+    for (const auto &sym : mod.symbols) {
+        if (!sym.isPreexistingReplVar) continue;
+        LocalBinding lb;
+        lb.symId = sym.id;
+        lb.name = sym.name.clone(alloc);
+        lb.kind = SymbolKind::LocalVar;
+        lb.baseType = sym.type;
+        lb.flowType = sym.type;
+        lb.isAssigned = true;
+        lb.isRead = true;
+        lb.scopeDepth = 0u;
+        lb.fnDepth = 0u;
+        mainCtx.locals.push_back(keel::move(lb));
+    }
     for (keel::u32 idx : mod.moduleConstInitOrder) {
         if (idx >= nItems) continue;
         Stmt *it = mod.parse.module.items[idx].get();

@@ -55,26 +55,18 @@ void collectMutatedTopVarsStmt(const Stmt *st, keel::HashMap<keel::String, keel:
     }
     for (const auto &s2 : st->block.stmts) collectMutatedTopVarsStmt(s2.get(), mutSet);
     for (const auto &s2 : st->elseBlock.stmts) collectMutatedTopVarsStmt(s2.get(), mutSet);
-    for (const auto &arm : st->matchArms)
-        for (const auto &s2 : arm.body.stmts) collectMutatedTopVarsStmt(s2.get(), mutSet);
+    for (const auto &arm : st->matchArms) for (const auto &s2 : arm.body.stmts) collectMutatedTopVarsStmt(s2.get(), mutSet);
 }
 
-bool checkStructFieldTypePub(const TypePool &pool, TypeId ty, ModuleId /*ownerMod*/,
-                             keel::String &outOffender)
+bool checkStructFieldTypePub(const TypePool &pool, TypeId ty, ModuleId /*ownerMod*/, keel::String &outOffender)
 {
     const SemType &t = pool.get(ty);
     switch (t.kind) {
     case SemTypeKind::Struct: {
         const auto &si = pool.structInfo(t.defIdx);
         if (!si.isPub) { outOffender = si.name.clone(); return false; }
-        for (TypeId a : si.typeArgs) {
-            if (a != kTypeInvalid && !checkStructFieldTypePub(pool, a, si.moduleId, outOffender))
-                return false;
-        }
-        for (TypeId a : t.typeArgs) {
-            if (a != kTypeInvalid && !checkStructFieldTypePub(pool, a, si.moduleId, outOffender))
-                return false;
-        }
+        for (TypeId a : si.typeArgs) if (a != kTypeInvalid && !checkStructFieldTypePub(pool, a, si.moduleId, outOffender)) return false;
+        for (TypeId a : t.typeArgs) if (a != kTypeInvalid && !checkStructFieldTypePub(pool, a, si.moduleId, outOffender)) return false;
         return true;
     }
     case SemTypeKind::Enum: {
@@ -83,10 +75,7 @@ bool checkStructFieldTypePub(const TypePool &pool, TypeId ty, ModuleId /*ownerMo
         return true;
     }
     case SemTypeKind::ExtHandle:
-        for (TypeId a : t.typeArgs) {
-            if (a != kTypeInvalid && !checkStructFieldTypePub(pool, a, 0u, outOffender))
-                return false;
-        }
+        for (TypeId a : t.typeArgs) if (a != kTypeInvalid && !checkStructFieldTypePub(pool, a, 0u, outOffender)) return false;
         return true;
     case SemTypeKind::Mat: case SemTypeKind::List: case SemTypeKind::Opt:
     case SemTypeKind::Range: case SemTypeKind::Iter: case SemTypeKind::Ref:
@@ -263,6 +252,8 @@ void ResolverCtx::resolveModuleDecls(ModuleId modId)
 {
     auto &mod = prog.modules[modId];
     const keel::usize nItems = mod.parse.module.items.size();
+
+    seedReplVars(modId);
 
     // Pre-scan mutated top-level variables.
     keel::HashMap<keel::String, keel::u8> mutSet;
@@ -589,8 +580,10 @@ void ResolverCtx::resolveModuleDecls(ModuleId modId)
     // Identify top-level non-pub, non-generic script helper functions after __nk_main ScriptVars (§3.2.3).
     keel::HashMap<keel::String, keel::u32> scriptVars;
     for (const auto &sym : mod.symbols) {
-        if (sym.kind == SymbolKind::ScriptVar && sym.declStmtIdx != kInvalidId)
-            scriptVars.put(sym.name.clone(alloc), sym.declStmtIdx);
+        if (sym.kind == SymbolKind::ScriptVar) {
+            if (sym.isPreexistingReplVar) scriptVars.put(sym.name.clone(alloc), 0u);
+            else if (sym.declStmtIdx != kInvalidId) scriptVars.put(sym.name.clone(alloc), sym.declStmtIdx + 1u);
+        }
     }
     if (!scriptVars.empty()) {
         keel::HashMap<keel::String, keel::u8> modReach;
@@ -648,7 +641,7 @@ void ResolverCtx::resolveModuleDecls(ModuleId modId)
                 collectIdentRefsExpr(cand->expr.get(), refs);
                 for (const auto &kv : refs) {
                     if (const keel::u32 *sidx = scriptVars.get(kv.key.as_ref())) {
-                        if (*sidx < keel::as<keel::u32>(i)) usesEarlierScriptVar = true;
+                        if (*sidx < keel::as<keel::u32>(i) + 1u) usesEarlierScriptVar = true;
                         else blocked = true;
                     }
                 }

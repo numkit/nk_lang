@@ -430,6 +430,13 @@ CompiledProgram compileProgram(ResolvedProgram &&resolved, keel::Allocator *allo
             st.chunkId = cid;
             st.chunk = &out.chunks[cid];
             st.modId = mi;
+            for (const auto &sym : rm.symbols) {
+                if (!sym.isPreexistingReplVar) continue;
+                out.replSeedGlobals.push_back(sym.name.clone(a));
+                const keel::u16 r = st.bindLocal(sym.name.as_ref(), sym.type);
+                if (const keel::u32 *gSlot = out.modules[mi].globalSlots.get(sym.name.as_ref()))
+                    st.emit(Op::LoadGlobal, r, 0u, keel::as<keel::u16>(mi), *gSlot);
+            }
             ctx.compileModulePrologue(mi, st, rm.scriptMainItems.as_ref());
             st.emit(Op::RunDefersToDepth, 0u, 0u, 0u, 0u);
             st.emit(Op::CommitBorrow, 0u, 0u, 0u, 0u);

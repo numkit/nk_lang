@@ -117,7 +117,9 @@ bool equalWithMode(const Value &a, const Value &b, bool nanEq)
         case PayloadTag::Struct: {
             const auto *sa = static_cast<const StructInstancePayload *>(pa);
             const auto *sb = static_cast<const StructInstancePayload *>(pb);
-            if (sa->typeId != sb->typeId || !sa->storage || !sb->storage) return false;
+            if (sa->typeId != sb->typeId
+                || (sa->typeId == kTypeInvalid && sa->structName != sb->structName)
+                || !sa->storage || !sb->storage) return false;
             if (sa->storage->fields.size() != sb->storage->fields.size()) return false;
             for (keel::usize i = 0u; i < sa->storage->fields.size(); ++i) {
                 if (!equalWithMode(sa->storage->fields[i], sb->storage->fields[i], nanEq)) return false;

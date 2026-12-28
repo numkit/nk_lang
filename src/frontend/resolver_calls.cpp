@@ -1,4 +1,5 @@
 #include "frontend/resolver_internal.hpp"
+#include <numkit/nk_lang/native_module.hpp>
 
 #include <keel/format.h>
 
@@ -318,6 +319,21 @@ ResolvedExprInfo ResolverCtx::resolveCall(ModuleId modId, FnContext *fnCtx,
                 return bindAndResolveFnCall(modId, fnCtx, e, sym->type, modId, sym->id,
                                             kInvalidId, kTypeInvalid, false, hasTrailingBlock);
             }
+            if (sym->kind == SymbolKind::BuiltinFn && !sym->constVal.strVal.empty()) {
+                const keel::StringRef q = sym->constVal.strVal.as_ref();
+                const keel::usize dot = q.find('.');
+                if (dot != keel::kInvalidIndex) {
+                    const keel::StringRef mn = q.substr(0u, dot);
+                    const keel::StringRef fnNm = q.substr(dot + 1u);
+                    if (const NativeModuleDef *nmDef = opts.nativeModules ? opts.nativeModules->get(mn) : nullptr) {
+                        if (const NativeFnDef *nf = nmDef->findFn(fnNm))
+                            return resolveNativeModuleCall(modId, fnCtx, e, loadStdModule(mn, e->span), *nf, mn, fnNm, hasTrailingBlock);
+                    }
+                    ExternalFnSig extSig;
+                    if (opts.externalInspector && opts.externalInspector(ExternalQueryKind::FunctionSig, mn, fnNm, extSig, opts.externalInspectorCtx))
+                        return resolveExternalModuleCall(modId, fnCtx, e, mn, fnNm, extSig, hasTrailingBlock);
+                }
+            }
         } else if (const auto *bf = findPreludeFn(nm)) {
             if (hasTrailingBlock && !bf->isTrailingBlockContainer)
                 emitError(e->span, "nk:resolve:trailing_block_not_ref_fn",
@@ -342,6 +358,12 @@ ResolvedExprInfo ResolverCtx::resolveCall(ModuleId modId, FnContext *fnCtx,
                                           "Trailing block requires the last parameter to have type 'ref<fn()>'");
                             return resolveBuiltinCall(modId, fnCtx, e, bf, dep.canonicalPath.as_ref(), expectedType);
                         }
+                        if (const NativeModuleDef *nmDef = opts.nativeModules ? opts.nativeModules->get(dep.canonicalPath.as_ref()) : nullptr) {
+                            if (const NativeFnDef *nf = nmDef->findFn(member))
+                                return resolveNativeModuleCall(modId, fnCtx, e, ms->targetModuleId, *nf, dep.canonicalPath.as_ref(), member, hasTrailingBlock);
+                        }
+                        if (ExternalFnSig extSig; opts.externalInspector && opts.externalInspector(ExternalQueryKind::FunctionSig, dep.canonicalPath.as_ref(), member, extSig, opts.externalInspectorCtx))
+                            return resolveExternalModuleCall(modId, fnCtx, e, dep.canonicalPath.as_ref(), member, extSig, hasTrailingBlock);
                         emitError(e->span, "nk:resolve:unknown_member",
                                   keel::format("Module '{}' has no function '{}'", dep.canonicalPath, member).as_ref());
                         return info;

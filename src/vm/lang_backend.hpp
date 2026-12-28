@@ -2,12 +2,16 @@
 // src/vm/lang_backend.hpp
 // Internal bridge exposing Vm & UiHost owned by the registered LangBackend.
 
+#include <keel/hash_map.h>
 #include <keel/smart_ptr.h>
+#include <keel/string.h>
 #include <numkit/engine/lang_backend.hpp>
 #include <numkit/nk_lang/lang.hpp>
+#include <numkit/nk_lang/native_module.hpp>
 
 namespace numkit::nk_lang {
 
+struct ResolveOptions;
 class UiHost;
 class Vm;
 
@@ -40,13 +44,23 @@ public:
     UiHost *uiHost() const noexcept { return uiHost_; }
     void setUiHost(UiHost *h) noexcept { uiHost_ = h; }
 
+    void registerNativeModule(NativeModuleDef &&mod);
+    void unregisterNativeModule(keel::StringRef name);
+    [[nodiscard]] const NativeModuleDef *findNativeModule(keel::StringRef name) const noexcept;
+    [[nodiscard]] const keel::HashMap<keel::String, NativeModuleDef> &nativeModules() const noexcept
+    {
+        return nativeModules_;
+    }
+
 private:
     Engine &eng_;
     keel::UniquePtr<Vm> vm_;
     UiHost *uiHost_ = nullptr;
+    keel::HashMap<keel::String, NativeModuleDef> nativeModules_;
 };
 
 [[nodiscard]] LangBackend &backendOf(Engine &engine);
 [[nodiscard]] const LangBackend *findBackend(const Engine &engine) noexcept;
+void bindEngineResolveOptions(Engine &engine, ResolveOptions &ro);
 
 } // namespace numkit::nk_lang

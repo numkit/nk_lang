@@ -64,6 +64,7 @@ struct CallDesc
     keel::u32 dstBase = 0u;
     keel::u32 nRequested = 1u;
     keel::u32 typeArg = kTypeInvalid;
+    keel::u32 retType = kTypeInvalid;
     keel::u64 unpackedMask = 0ULL;
     keel::String name;
     keel::String modName;
@@ -211,6 +212,7 @@ struct CompiledProgram
     keel::HashMap<keel::u64, keel::u32> methodChunks; // (structTypeId << 32) | hash(name) -> chunkId
     keel::HashMap<keel::u64, keel::u32> monoChunks;   // instId -> chunkId
     keel::HashMap<keel::u64, keel::u32> structFieldDefaultChunks; // (structTypeId << 32) | fieldIdx -> chunkId
+    keel::Array<keel::String> replSeedGlobals;
 };
 
 } // namespace numkit::nk_lang

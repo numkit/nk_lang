@@ -51,7 +51,7 @@ ResolvedExprInfo ResolverCtx::resolveBuiltinCall(ModuleId modId, FnContext *fnCt
         keel::discard(resolveAmbiguousCallRow(modId, fnCtx, e->argRows[0]));
 
     // Validate pos_after_named, duplicate_arg, named args, and arity on builtins (§2.4.1).
-    const bool openOptMod = (modName == "ui" || modName == "plot" || modName == "ode" || modName == "optim");
+    const bool openOptMod = (modName == "ui");
     if (!e->argRows.empty()) {
         const auto &row = e->argRows[0];
         bool seenNamed = false;
@@ -113,6 +113,9 @@ ResolvedExprInfo ResolverCtx::resolveBuiltinCall(ModuleId modId, FnContext *fnCt
                 srcTy = lookupBuiltinScalarType(nm);
             if (srcTy != kTypeInvalid) {
                 const TypeId tgt = resolveTypeAst(modId, e->lhs->typeArgs[0].typeArg.get(), false, false, true);
+            ResolvedExprInfo ti;
+            ti.type = tgt;
+            recordExpr(prog.modules[modId], e->lhs.get(), ti);
                 bool res = false;
                 if (evalStaticIsa(srcTy, tgt, res)) {
                     info.staticIsaKnown = true;
@@ -419,6 +422,9 @@ ResolvedExprInfo ResolverCtx::resolveBuiltinCall(ModuleId modId, FnContext *fnCt
         if (spec->name == "isa" && !e->lhs->typeArgs.empty() && !e->argRows.empty()
             && !e->argRows[0].args.empty()) {
             const TypeId tgt = resolveTypeAst(modId, e->lhs->typeArgs[0].typeArg.get(), false, false, true);
+            ResolvedExprInfo ti;
+            ti.type = tgt;
+            recordExpr(prog.modules[modId], e->lhs.get(), ti);
             const Expr *a0 = e->argRows[0].args[0].value.get();
             TypeId srcTy = argTypes.empty() ? kTypeInvalid : argTypes[0];
             if (a0 && a0->kind == ExprKind::Ident) {
@@ -436,6 +442,9 @@ ResolvedExprInfo ResolverCtx::resolveBuiltinCall(ModuleId modId, FnContext *fnCt
         }
         if (spec->name == "bitcast" && !e->lhs->typeArgs.empty() && !argTypes.empty()) {
             const TypeId tgt = resolveTypeAst(modId, e->lhs->typeArgs[0].typeArg.get(), false, false, true);
+            ResolvedExprInfo ti;
+            ti.type = tgt;
+            recordExpr(prog.modules[modId], e->lhs.get(), ti);
             const TypeId src = argTypes[0];
             if (prog.types.isScalar(src) && prog.types.isScalar(tgt)) {
                 if (prog.types.byteWidthOfScalar(src) != prog.types.byteWidthOfScalar(tgt)) {

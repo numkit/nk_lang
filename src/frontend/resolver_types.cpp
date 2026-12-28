@@ -469,6 +469,10 @@ TypeId ResolverCtx::resolveTypeAst(ModuleId modId, const Type *tyAst,
                 }
                 return hTy;
             }
+            if (const Symbol *es = findExportSymbol(targetMod, typeName, tyAst->span, false);
+                es && es->kind == SymbolKind::StructType) {
+                return es->type;
+            }
             if (reportErrors)
                 emitError(tyAst->span, "nk:resolve:unknown_type",
                           keel::format("Module '{}' has no type '{}'", dep.canonicalPath, typeName).as_ref());

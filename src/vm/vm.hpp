@@ -187,7 +187,7 @@ public:
                               keel::u32 nRequested, keel::Array<Value> &out);
     keel::Array<Value> callStdMod(keel::StringRef modName, keel::StringRef fnName, TypeId typeArg,
                                   keel::ArrayRef<Value> args, keel::ArrayRef<keel::String> argNames,
-                                  keel::u32 nRequested);
+                                  keel::u32 nRequested, TypeId retType = kTypeInvalid);
     Value evalJsonEncode(TypeId staticTy, keel::ArrayRef<Value> args, keel::ArrayRef<keel::String> argNames);
     Value evalJsonDecode(TypeId targetTy, keel::ArrayRef<Value> args);
     Value evalBinPack(TypeId staticTy, keel::ArrayRef<Value> args, keel::ArrayRef<keel::String> argNames);
@@ -195,6 +195,8 @@ public:
                                      keel::ArrayRef<keel::String> argNames, keel::u32 nRequested);
     keel::Array<Value> callUiStdMod(keel::StringRef fnName, keel::ArrayRef<Value> args,
                                     keel::ArrayRef<keel::String> argNames, keel::u32 nRequested);
+    keel::Array<Value> callIoStdMod(keel::StringRef fnName, keel::ArrayRef<Value> args,
+                                    keel::u32 nRequested, bool &outHandled);
     keel::Array<Value> callUiCanvasMethod(Value &self, keel::StringRef method,
                                           keel::ArrayRef<Value> args, keel::ArrayRef<keel::String> argNames);
     keel::Array<Value> callMethod(Value &self, keel::StringRef method,

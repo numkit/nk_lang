@@ -21,9 +21,8 @@ else()
     add_compile_options(-Wall -Wextra -fPIC)
 endif()
 
-option(NUMKIT_WITH_SIMD             "Enable Highway SIMD acceleration" ON)
-option(NUMKIT_NK_LANG_BUILD_CODEGEN "Build numkit_nk_lang_codegen AOT library" ON)
-option(NUMKIT_BUILD_TESTS           "Build GoogleTest suites for numkit_nk_lang" ON)
+option(NUMKIT_WITH_SIMD   "Enable Highway SIMD acceleration" ON)
+option(NUMKIT_BUILD_TESTS "Build GoogleTest suites for numkit_nk_lang" ON)
 
 include(FetchContent)
 
@@ -33,8 +32,6 @@ foreach(_keel_pair
     "KEEL_REGEX:regex"
     "KEEL_VMATH:vmath"
     "KEEL_JSON:json"
-    "KEEL_FFT:fft"
-    "KEEL_RANDOM:random"
 )
     string(REPLACE ":" ";" _keel_parts "${_keel_pair}")
     list(GET _keel_parts 0 _keel_var)
@@ -53,7 +50,7 @@ foreach(_keel_pair
     endif()
 endforeach()
 
-# ── L1 dependencies (numkit_engine, optionally numkit_codegen_core) ───────
+# ── L1 dependencies (numkit_engine) ───────────────────────────────────────
 if(NOT TARGET keel::keel)
     if(DEFINED FETCHCONTENT_SOURCE_DIR_KEEL)
         set(KEEL_BUILD_TESTS OFF CACHE BOOL "" FORCE)
@@ -137,52 +134,6 @@ if(COMMAND keel_enforce_guidelines AND NOT TARGET numkit_nk_lang_keel_guidelines
     )
 endif()
 
-# ── L2 Codegen Library: numkit_nk_lang_codegen ────────────────────────────
-if(NUMKIT_NK_LANG_BUILD_CODEGEN)
-    if(NOT TARGET numkit_codegen_core)
-        if(EXISTS "${CMAKE_CURRENT_SOURCE_DIR}/../codegen/CMakeLists.txt")
-            add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../codegen" _deps/numkit_codegen)
-        else()
-            FetchContent_Declare(numkit_codegen GIT_REPOSITORY https://github.com/numkit/codegen.git GIT_TAG main)
-            FetchContent_MakeAvailable(numkit_codegen)
-        endif()
-    endif()
-
-    file(GLOB NUMKIT_NK_LANG_CODEGEN_SOURCES CONFIGURE_DEPENDS
-        "src/codegen/*.cpp"
-    )
-
-    add_library(numkit_nk_lang_codegen STATIC ${NUMKIT_NK_LANG_CODEGEN_SOURCES})
-    add_library(numkit::nk_lang_codegen ALIAS numkit_nk_lang_codegen)
-
-    target_include_directories(numkit_nk_lang_codegen
-        PUBLIC
-            $<BUILD_INTERFACE:${CMAKE_CURRENT_SOURCE_DIR}/include>
-            $<INSTALL_INTERFACE:include>
-        PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/src
-    )
-    target_link_libraries(numkit_nk_lang_codegen
-        PUBLIC
-            numkit_nk_lang
-            numkit_codegen_core
-    )
-
-    if(COMMAND keel_enforce_guidelines AND NOT TARGET numkit_nk_lang_codegen_keel_guidelines)
-        keel_enforce_guidelines(numkit_nk_lang_codegen
-            SCOPE ALL
-            BAN_STL ON
-            BAN_RAW_INTS ALL
-            BAN_RAW_FLOATS ALL
-            ALLOW_STDEXCEPT OFF
-            ALLOW_STDEXCEPT_IN_HEADERS OFF
-            HEADERS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/include"
-            ALLOWED_ANGLE_PREFIXES "numkit/" "stem/"
-            WARNINGS OFF
-        )
-    endif()
-endif()
-
 # ── Unit Tests ────────────────────────────────────────────────────────────
 if(NUMKIT_BUILD_TESTS AND NOT EMSCRIPTEN)
     enable_testing()
@@ -207,6 +158,7 @@ if(NUMKIT_BUILD_TESTS AND NOT EMSCRIPTEN)
         tests/vm_borrow_defer_test.cpp
         tests/stage2_json_bin_test.cpp
         tests/task_ffi_test.cpp
+        tests/repl_native_module_test.cpp
     )
     add_dependencies(numkit_nk_lang_test nk_ffi_testlib)
     target_compile_definitions(numkit_nk_lang_test PRIVATE
@@ -223,26 +175,6 @@ if(NUMKIT_BUILD_TESTS AND NOT EMSCRIPTEN)
         target_link_options(numkit_nk_lang_test PRIVATE /STACK:8388608)
     endif()
     add_test(NAME numkit_nk_lang_test COMMAND numkit_nk_lang_test)
-
-    if(NUMKIT_NK_LANG_BUILD_CODEGEN)
-        add_executable(numkit_nk_lang_codegen_test
-            tests/codegen/aot_e2e_test.cpp
-            tests/codegen/aot_zero_alloc_test.cpp
-            tests/codegen/aot_task_ffi_test.cpp
-        )
-        add_dependencies(numkit_nk_lang_codegen_test nk_ffi_testlib)
-        target_compile_definitions(numkit_nk_lang_codegen_test PRIVATE
-            NK_FFI_TESTLIB_PATH="$<TARGET_FILE:nk_ffi_testlib>"
-        )
-        target_include_directories(numkit_nk_lang_codegen_test PRIVATE
-            ${CMAKE_CURRENT_SOURCE_DIR}/src
-        )
-        target_link_libraries(numkit_nk_lang_codegen_test PRIVATE
-            numkit_nk_lang_codegen
-            GTest::gtest_main
-        )
-        add_test(NAME numkit_nk_lang_codegen_test COMMAND numkit_nk_lang_codegen_test)
-    endif()
 endif()
 
 # ── Standalone Install Rules ──────────────────────────────────────────────
@@ -253,13 +185,6 @@ if(CMAKE_SOURCE_DIR STREQUAL CMAKE_CURRENT_SOURCE_DIR)
         LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
         RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
     )
-    if(TARGET numkit_nk_lang_codegen)
-        install(TARGETS numkit_nk_lang_codegen
-            ARCHIVE DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-            LIBRARY DESTINATION "${CMAKE_INSTALL_LIBDIR}"
-            RUNTIME DESTINATION "${CMAKE_INSTALL_BINDIR}"
-        )
-    endif()
     install(DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/include/"
         DESTINATION "${CMAKE_INSTALL_INCLUDEDIR}"
     )

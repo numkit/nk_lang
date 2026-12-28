@@ -4,6 +4,7 @@
 #include "compiler/compile.hpp"
 #include "vm/vm.hpp"
 #include <numkit/engine/engine.hpp>
+#include <numkit/engine/plugin_loader.hpp>
 #include <numkit/engine/spi/debug_hook.hpp>
 #include <numkit/engine/spi/engine_impl.hpp>
 #include <numkit/engine/spi/func_registry.hpp>
@@ -42,6 +43,43 @@ bool foreignInspectAdapter(keel::StringRef src, keel::StringRef stem,
     return true;
 }
 
+bool engineExternalInspectAdapter(ExternalQueryKind query,
+                                  keel::StringRef modName,
+                                  keel::StringRef fnName,
+                                  ExternalFnSig &outSig,
+                                  void *ctx)
+{
+    Engine *eng = static_cast<Engine *>(ctx);
+    if (!eng || modName.empty()) return false;
+    auto &eimpl = engineImpl(*eng);
+    auto &fstate = eimpl.funcs->state();
+    if (query == ExternalQueryKind::ModuleExists) {
+        if (fstate.namespaceSet.contains(modName)) return true;
+        const keel::String pkgLib = eng->pluginLoader().findPackageLibrary(modName);
+        if (!pkgLib.empty()) {
+            try {
+                keel::discard(eng->pluginLoader().loadModule(pkgLib));
+            } catch (...) {}
+            return fstate.namespaceSet.contains(modName);
+        }
+        return false;
+    }
+    if (fnName.empty()) return false;
+    const keel::String fullName = keel::format("{}.{}", modName, fnName);
+    const keel::Arc<ExternalFunc> *arcPtr = fstate.externalFuncs.get(fullName.as_ref());
+    if (!arcPtr || !*arcPtr) {
+        if (eng->pluginLoader().tryAutoLoadForFunction(fullName.as_ref()))
+            arcPtr = fstate.externalFuncs.get(fullName.as_ref());
+    }
+    if (!arcPtr || !*arcPtr) return false;
+    outSig = ExternalFnSig{};
+    if (const keel::i32 *mo = fstate.externalMaxOuts.get(reinterpret_cast<keel::usize>(arcPtr->get()))) {
+        outSig.maxOutputs = *mo;
+        outSig.returnsVoid = (*mo == 0);
+    }
+    return true;
+}
+
 void captureError(const Error *mle, keel::StringRef msg, DebugErrorState &err)
 {
     err.hasError = true;
@@ -77,9 +115,7 @@ public:
         try {
             ResolveOptions ro;
             ro.entryVirtualPath = keel::String::from(virtualPath);
-            ro.fs = &eimpl.session->fsContext();
-            ro.foreignInspector = &foreignInspectAdapter;
-            ro.foreignInspectorCtx = &eng_;
+            bindEngineResolveOptions(eng_, ro);
             ResolvedProgram resolved = resolveSource(code, ro, eimpl.mr);
             if (resolved.hasErrors()) {
                 outErr.hasError = true;
@@ -277,8 +313,8 @@ public:
             ResolveOptions ro;
             ro.allowInternalModuleAccess = true;
             ro.entryVirtualPath = keel::String::from("__nk_dbg_eval__.nk");
-            ro.fs = &eimpl.session->fsContext();
             ro.virtualFiles = &vfs;
+            bindEngineResolveOptions(eng_, ro);
             ResolvedProgram resolved = resolveSource(codeBuf.as_ref(), ro, eimpl.mr);
             if (resolved.hasErrors()) {
                 for (const auto &d : resolved.diagnostics) {
@@ -417,6 +453,23 @@ keel::UniquePtr<IDebugSessionBackend> LangBackend::createDebugSessionBackend(Eng
     return keel::make_unique<DebugSessionBackend>(engine);
 }
 
+void LangBackend::registerNativeModule(NativeModuleDef &&mod)
+{
+    if (mod.name.empty()) return;
+    keel::String key = mod.name.clone();
+    nativeModules_.put(keel::move(key), keel::move(mod));
+}
+
+void LangBackend::unregisterNativeModule(keel::StringRef name)
+{
+    nativeModules_.remove(name);
+}
+
+const NativeModuleDef *LangBackend::findNativeModule(keel::StringRef name) const noexcept
+{
+    return nativeModules_.get(name);
+}
+
 void install(Engine &engine)
 {
     if (engine.findLanguageBackend("nk"))
@@ -438,6 +491,24 @@ LangBackend &backendOf(Engine &engine)
 const LangBackend *findBackend(const Engine &engine) noexcept
 {
     return static_cast<const LangBackend *>(engine.findLanguageBackend("nk"));
+}
+
+void bindEngineResolveOptions(Engine &engine, ResolveOptions &ro)
+{
+    auto &ei = engineImpl(engine);
+    ro.fs = &ei.session->fsContext();
+    ro.nativeModules = &backendOf(engine).nativeModules();
+    for (const auto &p : engine.pluginLoader().searchPaths()) {
+        bool dup = false;
+        for (const auto &ex : ro.packageSearchPaths) {
+            if (ex.as_ref() == p.as_ref()) { dup = true; break; }
+        }
+        if (!dup) ro.packageSearchPaths.push_back(p.clone());
+    }
+    ro.foreignInspector = &foreignInspectAdapter;
+    ro.foreignInspectorCtx = &engine;
+    ro.externalInspector = &engineExternalInspectAdapter;
+    ro.externalInspectorCtx = &engine;
 }
 
 } // namespace numkit::nk_lang

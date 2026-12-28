@@ -1,5 +1,5 @@
 // src/vm/vm_interop.cpp
-// Standard module bridges (io, dsp, signal, linalg, ode, optim, plot), .nk <-> .m interop,
+// Core module dispatch, Engine external toolbox bridge, .nk <-> .m interop,
 // broadcast `.(` calls, callback poisoning guard, and public evalNk* API entry points.
 #include "vm/vm.hpp"
 #include "vm/vm_task.hpp"
@@ -11,6 +11,8 @@
 #include <numkit/engine/spi/session_context.hpp>
 #include <numkit/nk_lang/resolver.hpp>
 #include <numkit/nk_lang/runtime.hpp>
+#include <numkit/engine/plugin_loader.hpp>
+#include <numkit/nk_lang/native_module.hpp>
 #include <numkit/value/error.hpp>
 #include <numkit/value/fn_handle.hpp>
 #include <numkit/value/struct_ops.hpp>
@@ -144,6 +146,12 @@ keel::Array<Value> Vm::invokeEngineExternal(keel::StringRef name, keel::ArrayRef
         extPtr = eng_.funcs->state().externalFuncs.get(name);
     }
     if (!extPtr || !*extPtr) {
+        if (eng_.facade.pluginLoader().tryAutoLoadForFunction(name)) {
+            keel::LockGuard<keel::Mutex> lk(globalCallbackMutex());
+            extPtr = eng_.funcs->state().externalFuncs.get(name);
+        }
+    }
+    if (!extPtr || !*extPtr) {
         throw Error(keel::format("Function '{}' is not available in current Engine", name),
                     0, 0, "", "", "nk:module_unavailable");
     }
@@ -151,20 +159,24 @@ keel::Array<Value> Vm::invokeEngineExternal(keel::StringRef name, keel::ArrayRef
     keel::Array<Value> mArgs;
     mArgs.reserve(args.size());
     for (const auto &a : args) mArgs.push_back(marshalNkToM(a));
-    const keel::usize nout = keel::max<keel::usize>(1u, nRequested);
+    const keel::usize bufCount = keel::max<keel::usize>(1u, nRequested);
     keel::Array<Value> outs;
-    outs.resize(nout);
+    outs.resize(bufCount);
     CallContext ctx{&eng_.facade, isWorkerVm_ ? &workerEnv_ : &eng_.session->workspaceEnv()};
-    (*ext)(mArgs.as_ref(), nout, keel::MutArrayRef<Value>(outs.data(), outs.size()), ctx);
+    (*ext)(mArgs.as_ref(), nRequested, keel::MutArrayRef<Value>(outs.data(), outs.size()), ctx);
+    if (nRequested == 0u) return {};
+    outs.resize(nRequested);
     if (stampOutputs) {
         for (auto &ov : outs) ov = marshalMToNk(ov, true);
     }
     return outs;
 }
 
+void stampNativeReturnType(const TypePool &types, Value &v, TypeId expectedTy) noexcept;
+
 keel::Array<Value> Vm::callStdMod(keel::StringRef modName, keel::StringRef fnName, TypeId typeArg,
                                     keel::ArrayRef<Value> args, keel::ArrayRef<keel::String> argNames,
-                                    keel::u32 nRequested)
+                                    keel::u32 nRequested, TypeId retType)
 {
     keel::Array<Value> out;
     auto ret1 = [&](Value v) { out.push_back(keel::move(v)); return keel::move(out); };
@@ -184,69 +196,55 @@ keel::Array<Value> Vm::callStdMod(keel::StringRef modName, keel::StringRef fnNam
     if (modName == "ui") {
         return callUiStdMod(fnName, args, argNames, nRequested);
     }
-
-    if (modName == "io") {
-        auto &fsc = eng_.session->fsContext();
-        if (fnName == "exists" && !args.empty()) {
-            const auto rp = eng_.session->resolvePath(args[0].toString().as_ref());
-            return ret1(Value::logicalScalar(rp.fs && rp.fs->exists(rp.path.as_ref())));
-        }
-        if (fnName == "readText" && !args.empty()) {
-            const auto rp = eng_.session->resolvePath(args[0].toString().as_ref());
-            if (!rp.fs || !rp.fs->exists(rp.path.as_ref()))
-                throw Error(keel::format("File not found: {}", args[0].toString()), 0, 0, "", "", "nk:io_not_found");
-            return ret1(makeStr(rp.fs->readFile(rp.path.as_ref())));
-        }
-        if (fnName == "writeText" && args.size() >= 2u) {
-            const auto rp = eng_.session->resolvePath(args[0].toString().as_ref());
-            if (rp.fs) rp.fs->writeFile(rp.path.as_ref(), args[1].toString().as_ref());
-            return out;
-        }
-        if (fnName == "readBytes" && !args.empty()) {
-            const auto rp = eng_.session->resolvePath(args[0].toString().as_ref());
-            if (!rp.fs || !rp.fs->exists(rp.path.as_ref()))
-                throw Error(keel::format("File not found: {}", args[0].toString()), 0, 0, "", "", "nk:io_not_found");
-            const keel::String raw = rp.fs->readFileBytes(rp.path.as_ref());
-            Value m = Value::rankedMatrixUninit(1u, raw.size(), ValueType::UINT8);
-            for (keel::usize i = 0u; i < raw.size(); ++i) setElem(m, i, Value::intScalar(keel::as<keel::u8>(raw[i])));
-            return ret1(m);
-        }
-        if (fnName == "writeBytes" && args.size() >= 2u) {
-            const auto rp = eng_.session->resolvePath(args[0].toString().as_ref());
-            keel::String raw;
-            for (keel::usize i = 0u; i < args[1].numel(); ++i)
-                raw.push_back(keel::as<char>(keel::as<keel::u8>(readU64(getElem(args[1], i)))));
-            if (rp.fs) rp.fs->writeFileBytes(rp.path.as_ref(), raw.as_ref());
-            return out;
-        }
-        if (fnName == "open" && !args.empty()) {
-            const keel::String path = args[0].toString();
-            const keel::String mode = args.size() >= 2u ? args[1].toString() : keel::String::from("r");
-            const auto rp = eng_.session->resolvePath(path.as_ref());
-            auto st = keel::make_arc<IoFileState>();
-            st->isOpen = true;
-            st->vfs = rp.fs;
-            st->path = rp.path.clone();
-            st->mode = mode.clone();
-            st->binary = (mode.as_ref().find('b') != keel::npos);
-            st->appendMode = (mode.as_ref().find('a') != keel::npos);
-            st->writable = (mode.as_ref().find('w') != keel::npos || st->appendMode);
-            if (!st->writable) {
-                if (!rp.fs || !rp.fs->exists(rp.path.as_ref()))
-                    throw Error(keel::format("File not found: {}", path), 0, 0, "", "", "nk:io_not_found");
-                st->readBuf = st->binary ? rp.fs->readFileBytes(rp.path.as_ref()) : rp.fs->readFile(rp.path.as_ref());
-            } else {
-                if (st->appendMode && rp.fs && rp.fs->exists(rp.path.as_ref()))
-                    st->writeBuf = st->binary ? rp.fs->readFileBytes(rp.path.as_ref()) : rp.fs->readFile(rp.path.as_ref());
-                if (mode.as_ref().find('w') != keel::npos)
-                    st->dirty = true;
+    if (const LangBackend *lb = findBackend(eng_.facade)) {
+        if (const NativeModuleDef *nm = lb->findNativeModule(modName)) {
+            const NativeFnDef *nf = nm->findFn(fnName);
+            if (!nf)
+                throw Error(keel::format("Module '{}' has no function '{}'", modName, fnName), 0, 0, "", "", "nk:unknown_member");
+            bool hasNamed = false;
+            for (keel::usize i = 0u; i < argNames.size(); ++i) {
+                if (!argNames[i].empty()) {
+                    hasNamed = true;
+                    break;
+                }
             }
-            keel::discard(fsc);
-            return ret1(makeIoFile(keel::move(st)));
+            Value v = Value::none();
+            if (hasNamed && !nf->params.empty()) {
+                keel::Array<Value> ordered;
+                ordered.resize(nf->params.size(), Value::none());
+                keel::usize pos = 0u;
+                for (keel::usize i = 0u; i < args.size(); ++i) {
+                    const keel::StringRef nmArg = (i < argNames.size()) ? argNames[i].as_ref() : keel::StringRef{};
+                    if (!nmArg.empty()) {
+                        for (keel::usize p = 0u; p < nf->params.size(); ++p) {
+                            if (nf->params[p].name.as_ref() == nmArg) {
+                                ordered[p] = args[i];
+                                break;
+                            }
+                        }
+                    } else if (pos < nf->params.size()) {
+                        ordered[pos++] = args[i];
+                    }
+                }
+                v = nf->callback ? nf->callback(ordered.as_ref()) : Value::none();
+            } else {
+                v = nf->callback ? nf->callback(args) : Value::none();
+            }
+            if (prog_ && retType != kTypeInvalid) {
+                stampNativeReturnType(prog_->types, v, retType);
+            }
+            if (nRequested > 0u) out.push_back(keel::move(v));
+            return out;
         }
     }
 
-    // Standard numerical modules bridged to Engine C++ toolboxes with handle poisoning guard
+    if (modName == "io") {
+        bool handled = false;
+        auto res = callIoStdMod(fnName, args, nRequested, handled);
+        if (handled) return res;
+    }
+
+    // External Engine toolbox bridge with closure handle poisoning guard
     keel::Array<keel::Arc<bool>> tempAliveFlags;
     keel::Array<Value> fwdArgs;
     for (keel::usize i = 0u; i < args.size(); ++i) {
@@ -266,126 +264,17 @@ keel::Array<Value> Vm::callStdMod(keel::StringRef modName, keel::StringRef fnNam
         }
     } guard{tempAliveFlags};
 
-    keel::StringRef engName = fnName;
-    if (modName == "linalg" && fnName == "solve") engName = "mldivide";
-    else if (modName == "signal" && fnName == "welch") engName = "pwelch";
-    else if (modName == "dsp") {
-        auto makeSymWindow = [](keel::StringRef kind, keel::usize n) -> Value {
-            Value w = Value::rankedMatrixUninit(n, 1u, ValueType::DOUBLE);
-            if (n == 0u) return w;
-            if (n == 1u) { setElem(w, 0u, Value::scalar(1.0)); return w; }
-            const keel::f64 denom = keel::as<keel::f64>(n - 1u);
-            for (keel::usize k = 0u; k < n; ++k) {
-                const keel::f64 ph = (2.0 * keel::kPi * keel::as<keel::f64>(k)) / denom;
-                keel::f64 val = 1.0;
-                if (kind == "hann" || kind == "hanning") val = 0.5 * (1.0 - keel::cos(ph));
-                else if (kind == "hamming") val = 0.54 - 0.46 * keel::cos(ph);
-                else if (kind == "blackman") val = 0.42 - 0.5 * keel::cos(ph) + 0.08 * keel::cos(2.0 * ph);
-                setElem(w, k, Value::scalar(val));
-            }
-            return w;
-        };
-        if (fnName == "window" && args.size() >= 2u) {
-            const keel::String wName = args[0].toString();
-            if (eng_.funcs->state().externalFuncs.get(wName.as_ref())) {
-                Value wArg[1] = {args[1]};
-                return invokeEngineExternal(wName.as_ref(), keel::ArrayRef<Value>(wArg, 1), nRequested, true);
-            }
-            const keel::usize n = keel::as<keel::usize>(keel::max<keel::i64>(0, requireI64Index(args[1], "dsp.window")));
-            return ret1(makeSymWindow(wName.as_ref(), n));
-        }
-        if ((fnName == "hann" || fnName == "hamming" || fnName == "blackman") && !args.empty()
-            && !eng_.funcs->state().externalFuncs.get(fnName)) {
-            const keel::usize n = keel::as<keel::usize>(keel::max<keel::i64>(0, requireI64Index(args[0], fnName)));
-            return ret1(makeSymWindow(fnName, n));
-        }
-        if (fnName == "rms" && !args.empty() && !eng_.funcs->state().externalFuncs.get(fnName)) {
-            const keel::usize n = args[0].numel();
-            if (n == 0u) return ret1(Value::scalar(keel::kNaN));
-            keel::f64 sumSq = 0.0;
-            for (keel::usize i = 0u; i < n; ++i) {
-                const keel::c64 z = readC64(getElem(args[0], i));
-                sumSq += z.re * z.re + z.im * z.im;
-            }
-            return ret1(Value::scalar(keel::sqrt(sumSq / keel::as<keel::f64>(n))));
-        }
-        if ((fnName == "db2mag" || fnName == "mag2db") && !args.empty()
-            && !eng_.funcs->state().externalFuncs.get(fnName)) {
-            auto conv1 = [&](const Value &el) -> Value {
-                const keel::f64 x = readF64(el);
-                if (fnName == "db2mag") return Value::scalar(keel::pow(10.0, x / 20.0));
-                return Value::scalar(x < 0.0 ? keel::kNaN : 20.0 * keel::log10(x));
-            };
-            if (!args[0].isRankedMatrix() && args[0].numel() <= 1u) return ret1(conv1(args[0]));
-            Value res = Value::likeUninit(args[0], ValueType::DOUBLE);
-            for (keel::usize i = 0u; i < args[0].numel(); ++i) setElem(res, i, conv1(getElem(args[0], i)));
-            return ret1(res);
-        }
-        if ((fnName == "fft" || fnName == "ifft") && !args.empty()
-            && !eng_.funcs->state().externalFuncs.get(fnName)) {
-            const Value &in = args[0];
-            const keel::usize nIn = in.numel();
-            const keel::usize n = args.size() >= 2u
-                ? keel::as<keel::usize>(keel::max<keel::i64>(0, requireI64Index(args[1], fnName)))
-                : nIn;
-            const bool isRow = (in.dims().rows() == 1u && in.dims().cols() >= 1u);
-            Value res = Value::rankedMatrixUninit(isRow ? 1u : n, isRow ? n : 1u, ValueType::COMPLEX);
-            if (n == 0u) return ret1(res);
-            keel::Array<keel::c64> buf;
-            buf.resize(n, keel::c64{0.0, 0.0});
-            const keel::usize copyN = keel::min(n, nIn);
-            for (keel::usize i = 0u; i < copyN; ++i) buf[i] = readC64(getElem(in, i));
-            const keel::f64 sign = (fnName == "ifft") ? 1.0 : -1.0;
-            const bool pow2 = (n & (n - 1u)) == 0u;
-            if (pow2 && n > 1u) {
-                for (keel::usize i = 1u, j = 0u; i < n; ++i) {
-                    keel::usize bit = n >> 1u;
-                    for (; j & bit; bit >>= 1u) j ^= bit;
-                    j ^= bit;
-                    if (i < j) { const keel::c64 tmp = buf[i]; buf[i] = buf[j]; buf[j] = tmp; }
-                }
-                for (keel::usize len = 2u; len <= n; len <<= 1u) {
-                    const keel::f64 ang = sign * (2.0 * keel::kPi) / keel::as<keel::f64>(len);
-                    const keel::c64 wlen{keel::cos(ang), keel::sin(ang)};
-                    for (keel::usize i = 0u; i < n; i += len) {
-                        keel::c64 w{1.0, 0.0};
-                        const keel::usize half = len >> 1u;
-                        for (keel::usize j = 0u; j < half; ++j) {
-                            const keel::c64 u = buf[i + j];
-                            const keel::c64 b = buf[i + j + half];
-                            const keel::c64 v{b.re * w.re - b.im * w.im, b.re * w.im + b.im * w.re};
-                            buf[i + j] = keel::c64{u.re + v.re, u.im + v.im};
-                            buf[i + j + half] = keel::c64{u.re - v.re, u.im - v.im};
-                            w = keel::c64{w.re * wlen.re - w.im * wlen.im, w.re * wlen.im + w.im * wlen.re};
-                        }
-                    }
-                }
-                if (fnName == "ifft") {
-                    const keel::f64 invN = 1.0 / keel::as<keel::f64>(n);
-                    for (keel::usize i = 0u; i < n; ++i) { buf[i].re *= invN; buf[i].im *= invN; }
-                }
-                for (keel::usize i = 0u; i < n; ++i) setElem(res, i, Value::complexScalar(buf[i].re, buf[i].im));
-            } else {
-                const keel::f64 invN = (fnName == "ifft") ? (1.0 / keel::as<keel::f64>(n)) : 1.0;
-                for (keel::usize k = 0u; k < n; ++k) {
-                    keel::c64 acc{0.0, 0.0};
-                    for (keel::usize t = 0u; t < n; ++t) {
-                        const keel::f64 ang = sign * (2.0 * keel::kPi * keel::as<keel::f64>(k * t)) / keel::as<keel::f64>(n);
-                        const keel::f64 cs = keel::cos(ang), sn = keel::sin(ang);
-                        acc.re += buf[t].re * cs - buf[t].im * sn;
-                        acc.im += buf[t].re * sn + buf[t].im * cs;
-                    }
-                    setElem(res, k, Value::complexScalar(acc.re * invN, acc.im * invN));
-                }
-            }
-            return ret1(res);
-        }
+    const keel::String qualName = keel::format("{}.{}", modName, fnName);
+    bool hasQual = false;
+    {
+        keel::LockGuard<keel::Mutex> lk(globalCallbackMutex());
+        hasQual = eng_.funcs->state().externalFuncs.contains(qualName.as_ref());
     }
-    auto res = invokeEngineExternal(engName, fwdArgs.as_ref(), nRequested, true);
-    if ((modName == "linalg" && fnName == "rank") || (modName == "plot" && fnName == "figure")) {
-        if (!res.empty() && isDouble(res[0])) res[0] = Value::intScalar(keel::as<keel::i64>(readF64(res[0])));
+    if (!hasQual && eng_.facade.pluginLoader().tryAutoLoadForFunction(qualName.as_ref())) {
+        keel::LockGuard<keel::Mutex> lk(globalCallbackMutex());
+        hasQual = eng_.funcs->state().externalFuncs.contains(qualName.as_ref());
     }
-    return res;
+    return invokeEngineExternal(hasQual ? qualName.as_ref() : fnName, fwdArgs.as_ref(), nRequested, true);
 }
 
 keel::Array<Value> Vm::callMFile(ModuleId mModId, keel::StringRef memName,
@@ -513,25 +402,11 @@ Value evalSource(Engine &engine, keel::StringRef source, const ExecOptions &opts
     ro.isRepl = opts.isRepl;
     ro.allowInternalModuleAccess = opts.allowInternalModuleAccess;
     ro.entryVirtualPath = opts.entryVirtualPath.clone();
-    ro.fs = &ei.session->fsContext();
     ro.virtualFiles = opts.virtualFiles;
-    ro.foreignInspector = [](keel::StringRef src, keel::StringRef stem, MFileSig &out, void *ctx) -> bool {
-        Engine *e = static_cast<Engine *>(ctx);
-        if (!e) return false;
-        ILanguageBackend *m = e->findLanguageByExtension(".m");
-        if (!m) return false;
-        ForeignModuleSig fsig;
-        if (!m->inspectModuleExports(src, stem, fsig)) return false;
-        out.primaryName = keel::move(fsig.primaryName);
-        out.isClassDef = fsig.isClassDef;
-        out.hasVarargin = fsig.hasVarArgs;
-        out.maxOutputs = fsig.maxOutputs;
-        out.paramNames = keel::move(fsig.paramNames);
-        out.argBlockFields = keel::move(fsig.namedOptionFields);
-        out.staticMethods = keel::move(fsig.staticMethods);
-        return true;
-    };
-    ro.foreignInspectorCtx = &engine;
+    for (const auto &p : opts.packageSearchPaths) {
+        ro.packageSearchPaths.push_back(p.clone());
+    }
+    bindEngineResolveOptions(engine, ro);
     ResolvedProgram resolved = resolveSource(source, ro, ei.mr);
     if (resolved.hasErrors()) {
         for (const auto &d : resolved.diagnostics) {
@@ -560,6 +435,9 @@ Value evalFile(Engine &engine, keel::StringRef filePath, const ExecOptions &opts
     eff.suppressEntryDisplay = opts.suppressEntryDisplay;
     eff.entryVirtualPath = opts.entryVirtualPath.empty() ? keel::String::from(filePath) : opts.entryVirtualPath.clone();
     eff.virtualFiles = opts.virtualFiles;
+    for (const auto &p : opts.packageSearchPaths) {
+        eff.packageSearchPaths.push_back(p.clone());
+    }
     return evalSource(engine, textRes.value().as_ref(), eff);
 }
 

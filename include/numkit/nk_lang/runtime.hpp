@@ -20,6 +20,7 @@ struct ExecOptions
     bool suppressEntryDisplay = true;
     keel::String entryVirtualPath;
     const VirtualSourceMap *virtualFiles = nullptr;
+    keel::Array<keel::String> packageSearchPaths;
 };
 
 [[nodiscard]] Value evalSource(Engine &engine, keel::StringRef source,

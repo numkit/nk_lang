@@ -6,6 +6,7 @@
 #include <keel/hash_map.h>
 #include <keel/small_array.h>
 #include <keel/string.h>
+#include <numkit/nk_lang/native_module.hpp>
 #include <numkit/nk_lang/resolver.hpp>
 #include "frontend/builtin_sigs.hpp"
 
@@ -172,7 +173,16 @@ struct ResolverCtx
                                          bool &outIsMFile) const;
     [[nodiscard]] keel::String normalizeRelPath(keel::StringRef baseDir, keel::StringRef rel) const;
 
-    // nk_resolver_decls.cpp
+    // resolver_native.cpp
+    [[nodiscard]] TypeId parseAndResolveTypeText(ModuleId modId, keel::StringRef typeText);
+    void seedReplVars(ModuleId modId);
+    void registerNativeModuleStructs(ModuleId modId, const NativeModuleDef &nmDef);
+    [[nodiscard]] ResolvedExprInfo resolveNativeModuleCall(ModuleId modId, FnContext *fnCtx, const Expr *e,
+                                                           ModuleId nativeModId, const NativeFnDef &nf,
+                                                           keel::StringRef modName, keel::StringRef fnName,
+                                                           bool hasTrailingBlock);
+
+    // resolver_decls.cpp
     void resolveModuleDecls(ModuleId modId);
     [[nodiscard]] TypeId resolveTypeAst(ModuleId modId, const Type *tyAst, bool allowRef = true,
                                           bool allowDynamicRef = false, bool reportErrors = true);
@@ -231,6 +241,7 @@ struct ResolverCtx
     [[nodiscard]] ResolvedExprInfo resolveBuiltinCall(ModuleId modId, FnContext *fnCtx, Expr *e, const BuiltinFnSpec *spec,
                                                         keel::StringRef modName, TypeId expectedType);
     [[nodiscard]] ResolvedExprInfo resolveStructCtor(ModuleId modId, FnContext *fnCtx, Expr *e, TypeId structType);
+    [[nodiscard]] ResolvedExprInfo resolveExternalModuleCall(ModuleId modId, FnContext *fnCtx, Expr *e, keel::StringRef modName, keel::StringRef fnName, const ExternalFnSig &sig, bool hasTrailingBlock);
     [[nodiscard]] ResolvedExprInfo resolveMFileCall(ModuleId modId, FnContext *fnCtx, Expr *e, ModuleId mModId, keel::StringRef fnName);
     [[nodiscard]] ResolvedExprInfo bindAndResolveFnCall(ModuleId modId, FnContext *fnCtx, Expr *e, TypeId calleeFnTy,
                                                           ModuleId declModId, SymbolId declSymId, keel::u32 methodIdx,

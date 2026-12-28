@@ -37,6 +37,7 @@ struct Symbol
     bool isUsed = false;
     bool isImmutableRecFn = false;
     bool isAliasToValue = false;
+    bool isPreexistingReplVar = false;
     keel::String name;
     Span span;
     TypeId type = kTypeInvalid;

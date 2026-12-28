@@ -1,6 +1,9 @@
 #include <gtest/gtest.h>
 
+#include <numkit/engine/engine.hpp>
+#include <numkit/nk_lang/lang.hpp>
 #include <numkit/nk_lang/resolver.hpp>
+#include <numkit/nk_lang/runtime.hpp>
 
 namespace {
 
@@ -108,7 +111,21 @@ TEST(ResolverTest, ReferenceAnalyzerAppResolvesCleanly)
         "        }\n"
         "    }\n"
         "}\n";
-    ResolvedProgram prog = resolveSource(src);
+    ResolveOptions ro;
+    ro.externalInspector = [](ExternalQueryKind q, keel::StringRef mod, keel::StringRef fn,
+                              ExternalFnSig &sig, void *) -> bool {
+        if (mod != "dsp") return false;
+        if (q == ExternalQueryKind::ModuleExists) return true;
+        if (fn == "fft" || fn == "hann") {
+            sig = ExternalFnSig{};
+            sig.maxOutputs = 1;
+            sig.minArgs = 1;
+            sig.maxArgs = 3;
+            return true;
+        }
+        return false;
+    };
+    ResolvedProgram prog = resolveSource(src, ro);
     EXPECT_TRUE(prog.ok()) << dumpDiags(prog.diagnostics).c_str();
 }
 
@@ -312,6 +329,20 @@ TEST(ResolverTest, GenericDeductionTrailingBlockAndMultiReturnTry)
         "    print(val, nextOff);\n"
         "}\n");
     EXPECT_TRUE(mrTry.ok()) << dumpDiags(mrTry.diagnostics).c_str();
+}
+
+TEST(ResolverTest, BareResolverAndBareEngineRejectUninstalledToolbox)
+{
+    ResolvedProgram rp = resolveSource("dsp = use(\"dsp\");\n");
+    EXPECT_FALSE(rp.ok());
+    EXPECT_TRUE(hasErrorCode(rp.diagnostics, "nk:resolve:module_not_found"))
+        << dumpDiags(rp.diagnostics).c_str();
+
+    Engine bareEng;
+    nk_lang::install(bareEng);
+    auto r = nk_lang::evalSourceSafe(bareEng, "dsp = use(\"dsp\");\n");
+    EXPECT_FALSE(r.ok);
+    EXPECT_EQ(r.errorId, "nk:resolve:module_not_found") << r.errorMessage.c_str();
 }
 
 } // namespace

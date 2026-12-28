@@ -1,4 +1,5 @@
 #include "frontend/resolver_internal.hpp"
+#include <numkit/nk_lang/native_module.hpp>
 
 #include <keel/atomic.h>
 #include <keel/format.h>
@@ -240,6 +241,11 @@ ModuleId ResolverCtx::loadStdModule(keel::StringRef name, const Span & /*sp*/)
     prog.modules.push_back(keel::move(m));
     loadedModules.put(key.clone(), id);
     moduleLoadState.put(key.clone(), keel::u8{2});
+    if (opts.nativeModules) {
+        if (const NativeModuleDef *nmDef = opts.nativeModules->get(name)) {
+            registerNativeModuleStructs(id, *nmDef);
+        }
+    }
     return id;
 }
 
@@ -316,7 +322,7 @@ ModuleId ResolverCtx::loadFileModule(keel::StringRef canonPath, keel::StringRef 
         sym.targetModuleId = depId;
         sym.declStmtIdx = keel::as<keel::u32>(i);
         sym.type = prog.types.makeModuleNs(depId);
-        // Resolve optional member projection: hann = use("dsp").hann;
+        // Resolve optional member projection: foo = use("./mod").foo;
         if (!it->useMemberPath.empty()) {
             const ResolvedModule &dep = prog.modules[depId];
             const keel::StringRef mem0 = it->useMemberPath[0].as_ref();
@@ -335,6 +341,40 @@ ModuleId ResolverCtx::loadFileModule(keel::StringRef canonPath, keel::StringRef 
                     sym.isPure = true;
                     sym.type = (cs->type != kTypeInvalid) ? cs->type
                                                             : prog.types.makeExtHandle("ffi.Ptr");
+                } else if (const NativeModuleDef *nm = opts.nativeModules ? opts.nativeModules->get(dep.canonicalPath.as_ref()) : nullptr) {
+                    if (const NativeFnDef *nf = nm->findFn(mem0)) {
+                        sym.kind = SymbolKind::BuiltinFn;
+                        sym.isPure = nf->isPure;
+                        keel::Array<SemFnParam> fps;
+                        for (const auto &p : nf->params) {
+                            SemFnParam fp;
+                            fp.name = p.name.clone(alloc);
+                            fp.type = parseAndResolveTypeText(id, p.typeText.as_ref());
+                            fps.push_back(keel::move(fp));
+                        }
+                        keel::SmallArray<TypeId, 2> rts;
+                        rts.push_back(parseAndResolveTypeText(id, nf->returnTypeText.as_ref()));
+                        sym.type = prog.types.makeFn(fps.as_ref(), rts.as_ref(), false);
+                        sym.constVal.strVal = keel::format("{}.{}", dep.canonicalPath, mem0);
+                    } else if (const SymbolId *es = dep.exports.get(mem0)) {
+                        const Symbol &srcSym = dep.symbols[*es];
+                        sym.kind = srcSym.kind;
+                        sym.type = srcSym.type;
+                        sym.isPure = srcSym.isPure;
+                    } else {
+                        emitError(it->span, "nk:resolve:unknown_member",
+                                  keel::format("Module '{}' has no exported member '{}'",
+                                               dep.canonicalPath, mem0).as_ref());
+                    }
+                } else if (ExternalFnSig extSig;
+                           opts.externalInspector
+                           && opts.externalInspector(ExternalQueryKind::FunctionSig,
+                                                     dep.canonicalPath.as_ref(), mem0,
+                                                     extSig, opts.externalInspectorCtx)) {
+                    sym.kind = SymbolKind::BuiltinFn;
+                    sym.isPure = false;
+                    sym.type = prog.types.makeFn({}, {}, true);
+                    sym.constVal.strVal = keel::format("{}.{}", dep.canonicalPath, mem0);
                 } else {
                     emitError(it->span, "nk:resolve:unknown_member",
                               keel::format("Module '{}' has no exported member '{}'",
@@ -391,20 +431,34 @@ ModuleId ResolverCtx::loadImport(ModuleId fromModId, keel::StringRef rawPath, co
 {
     const bool isRel = rawPath.starts_with("./") || rawPath.starts_with("../")
         || rawPath.starts_with(".\\") || rawPath.starts_with("..\\");
-    if (!isRel && isStdModuleName(rawPath)) {
+    ExternalFnSig extSig;
+    if (!isRel && (isStdModuleName(rawPath)
+                   || (opts.nativeModules && opts.nativeModules->contains(rawPath))
+                   || (opts.externalInspector
+                       && opts.externalInspector(ExternalQueryKind::ModuleExists, rawPath, {},
+                                                 extSig, opts.externalInspectorCtx)))) {
         return loadStdModule(rawPath, sp);
     }
     const keel::StringRef fromPath = prog.modules[fromModId].canonicalPath.as_ref();
     const keel::StringRef baseDir = keel::path_dirname(fromPath);
     keel::String canon, src;
     bool isM = false;
-    if (!resolveImportFile(baseDir, rawPath, canon, src, isM)) {
-        emitError(sp, "nk:resolve:module_not_found",
-                  keel::format("Cannot find module '{}'", rawPath).as_ref());
-        return kInvalidId;
+    if (resolveImportFile(baseDir, rawPath, canon, src, isM)) {
+        if (isM) return loadMFileModule(canon.as_ref(), src.as_ref());
+        return loadFileModule(canon.as_ref(), src.as_ref(), false);
     }
-    if (isM) return loadMFileModule(canon.as_ref(), src.as_ref());
-    return loadFileModule(canon.as_ref(), src.as_ref(), false);
+    if (!isRel) {
+        for (const auto &pkgDir : opts.packageSearchPaths) {
+            if (pkgDir.empty()) continue;
+            if (resolveImportFile(pkgDir.as_ref(), rawPath, canon, src, isM)) {
+                if (isM) return loadMFileModule(canon.as_ref(), src.as_ref());
+                return loadFileModule(canon.as_ref(), src.as_ref(), false);
+            }
+        }
+    }
+    emitError(sp, "nk:resolve:module_not_found",
+              keel::format("Cannot find module '{}'", rawPath).as_ref());
+    return kInvalidId;
 }
 
 ResolvedProgram resolveSource(keel::StringRef source, const ResolveOptions &opts,

@@ -13,7 +13,15 @@ class FsContext;
 
 namespace numkit::nk_lang {
 
+struct NativeModuleDef;
+
 enum class ModuleKind : keel::u8 { Source, StdBuiltin, MFileFunction, MFileClass };
+
+struct ReplVarSpec
+{
+    keel::String name;
+    keel::String typeText;
+};
 
 struct MFileSig
 {
@@ -41,6 +49,23 @@ struct VirtualSourceMap
     }
 };
 
+struct ExternalFnSig
+{
+    keel::i32 maxOutputs = -1; // -1 = variable/unknown (1..8), 0 = void, >=1 = exact max
+    keel::i32 minArgs = 0;
+    keel::i32 maxArgs = -1;    // -1 = variadic / open
+    bool acceptsNamedOpts = true;
+    bool returnsVoid = false;
+};
+
+enum class ExternalQueryKind : keel::u8 { ModuleExists, FunctionSig };
+
+using ExternalNamespaceInspector = bool (*)(ExternalQueryKind query,
+                                            keel::StringRef modName,
+                                            keel::StringRef fnName,
+                                            ExternalFnSig &outSig,
+                                            void *ctx);
+
 using ForeignModuleInspector = bool (*)(keel::StringRef src, keel::StringRef stem,
                                           MFileSig &out, void *ctx);
 
@@ -55,8 +80,13 @@ struct ResolveOptions
     keel::String entryVirtualPath;
     const sys::FsContext *fs = nullptr;
     const VirtualSourceMap *virtualFiles = nullptr;
+    keel::Array<keel::String> packageSearchPaths;
+    const keel::HashMap<keel::String, NativeModuleDef> *nativeModules = nullptr;
+    keel::Array<ReplVarSpec> replVars;
     ForeignModuleInspector foreignInspector = nullptr;
     void *foreignInspectorCtx = nullptr;
+    ExternalNamespaceInspector externalInspector = nullptr;
+    void *externalInspectorCtx = nullptr;
 };
 
 struct ResolvedModule

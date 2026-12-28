@@ -1,4 +1,5 @@
 #include "frontend/resolver_internal.hpp"
+#include <numkit/nk_lang/native_module.hpp>
 
 #include <keel/format.h>
 
@@ -39,6 +40,20 @@ ResolvedExprInfo ResolverCtx::resolveFieldAccess(ModuleId modId, FnContext *fnCt
                             return info;
                         }
                         if (findStdModuleFn(dep.canonicalPath.as_ref(), e->strVal.as_ref())) {
+                            info.type = prog.types.makeFn({}, {}, true);
+                            return info;
+                        }
+                        if (const NativeModuleDef *nm = opts.nativeModules ? opts.nativeModules->get(dep.canonicalPath.as_ref()) : nullptr) {
+                            if (nm->findFn(e->strVal.as_ref())) {
+                                info.type = prog.types.makeFn({}, {}, true);
+                                return info;
+                            }
+                        }
+                        ExternalFnSig extSig;
+                        if (opts.externalInspector
+                            && opts.externalInspector(ExternalQueryKind::FunctionSig,
+                                                      dep.canonicalPath.as_ref(), e->strVal.as_ref(),
+                                                      extSig, opts.externalInspectorCtx)) {
                             info.type = prog.types.makeFn({}, {}, true);
                             return info;
                         }

@@ -348,7 +348,7 @@ ExecStatus Vm::runLoop(bool allowPause, keel::usize stopDepth)
                 const keel::u32 nReq = cd.nRequested;
                 keel::Array<Value> args;
                 for (keel::u16 ar : cd.argRegs) args.push_back(*regPtr(fr, ar));
-                auto outs = callStdMod(cd.modName.as_ref(), cd.name.as_ref(), cd.typeArg, args.as_ref(), cd.argNames.as_ref(), nReq);
+                auto outs = callStdMod(cd.modName.as_ref(), cd.name.as_ref(), cd.typeArg, args.as_ref(), cd.argNames.as_ref(), nReq, cd.retType);
                 Frame &curFr = frames_.back();
                 for (keel::u32 i = 0u; i < keel::min<keel::u32>(nReq, keel::as<keel::u32>(outs.size())); ++i)
                     *regPtr(curFr, keel::as<keel::u16>(dstBase + i)) = outs[i];

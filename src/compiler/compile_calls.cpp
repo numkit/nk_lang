@@ -309,6 +309,7 @@ void CompileCtx::compileCallInto(ChunkBuildState &st, const Expr *e, const Block
     CallDesc cd;
     cd.dstBase = dstReg;
     cd.nRequested = nRequested;
+    cd.retType = retTy;
     cd.unpackedMask = info ? info->unpackedArgMask : 0ULL;
     if (!e->argRows.empty()) {
         for (const auto &a : e->argRows[0].args) {
@@ -612,6 +613,19 @@ void CompileCtx::compileCallInto(ChunkBuildState &st, const Expr *e, const Block
                     }
                     if (const keel::u32 *fc = out.modules[st.modId].fnChunks.get(nm)) {
                         emitChunkCall(*fc, false, 0u);
+                        return;
+                    }
+                }
+                if (sym->kind == SymbolKind::BuiltinFn && !sym->constVal.strVal.empty()) {
+                    const keel::StringRef q = sym->constVal.strVal.as_ref();
+                    const keel::usize dot = q.find('.');
+                    if (dot != keel::kInvalidIndex) {
+                        cd.modName = keel::String::from(q.substr(0u, dot), alloc);
+                        cd.name = keel::String::from(q.substr(dot + 1u), alloc);
+                        const keel::u32 di = keel::as<keel::u32>(st.chunk->callDescs.size());
+                        st.chunk->callDescs.push_back(keel::move(cd));
+                        st.emit(Op::CallStdMod, dstReg, 0u, 0u, di);
+                        emitCommitIfBorrowed();
                         return;
                     }
                 }

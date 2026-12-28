@@ -502,9 +502,16 @@ void ResolverCtx::resolveAssignStmt(ModuleId modId, FnContext &fnCtx, Stmt *st)
                         && !(prog.types.get(lb->baseType).kind == SemTypeKind::Mat
                              && prog.types.get(rType).kind == SemTypeKind::Mat
                              && prog.types.get(lb->baseType).elemType == prog.types.get(rType).elemType)) {
-                        emitError(tgt.span, "nk:resolve:type_mismatch",
-                                  keel::format("Cannot assign '{}' to variable '{}' of type '{}'",
-                                               prog.types.format(rType), vname, prog.types.format(lb->baseType)).as_ref());
+                        if (opts.isRepl && fnCtx.isScriptMain && lb->scopeDepth == 0u && !lb->hasExplicitTypeAnn) {
+                            lb->baseType = (prog.types.get(rType).kind == SemTypeKind::Mat)
+                                ? prog.types.makeMat(prog.types.get(rType).elemType, {})
+                                : rType;
+                            lb->flowType = rType;
+                        } else {
+                            emitError(tgt.span, "nk:resolve:type_mismatch",
+                                      keel::format("Cannot assign '{}' to variable '{}' of type '{}'",
+                                                   prog.types.format(rType), vname, prog.types.format(lb->baseType)).as_ref());
+                        }
                     }
                     BorrowPath bp;
                     if (extractBorrowPath(lv, &fnCtx, bp)) checkBorrowConflictWithAccess(fnCtx, bp, true, false);

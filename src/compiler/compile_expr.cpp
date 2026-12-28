@@ -2,6 +2,7 @@
 // .nk non-call expression lowering: literals, ops, indexing, structs, closures, if/match/try expr.
 #include "compiler/compile_internal.hpp"
 #include "vm/payloads.hpp"
+#include <numkit/value/fn_handle.hpp>
 
 #include <keel/format.h>
 
@@ -323,6 +324,12 @@ void CompileCtx::compileExprInto(ChunkBuildState &st, const Expr *e, keel::u16 d
                 } else {
                     st.emit(Op::LoadConst, dstReg, 0u, 0u, st.addConst(Value::scalar(mc->val)));
                 }
+                break;
+            }
+            if (resolved.modules[mId].kind == ModuleKind::StdBuiltin
+                && out.types.get(ty).kind == SemTypeKind::Fn) {
+                const keel::String qn = keel::format("{}.{}", resolved.modules[mId].canonicalPath, e->strVal);
+                st.emit(Op::LoadConst, dstReg, 0u, 0u, st.addConst(fn_handle::create(qn.as_ref())));
                 break;
             }
         }

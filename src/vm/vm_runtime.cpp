@@ -138,6 +138,18 @@ void Vm::prepareProgram(const CompiledProgram &prog)
     modGlobals_.resize(prog.modules.size());
     for (keel::usize i = 0u; i < prog.modules.size(); ++i)
         modGlobals_[i].slots.resize(prog.modules[i].numGlobals);
+    if (!prog.replSeedGlobals.empty() && prog.entryModuleId < prog.modules.size()) {
+        const auto &entryMod = prog.modules[prog.entryModuleId];
+        auto &gSlots = modGlobals_[prog.entryModuleId].slots;
+        Environment &wenv = eng_.session->workspaceEnv();
+        for (const auto &nm : prog.replSeedGlobals) {
+            if (const keel::u32 *slot = entryMod.globalSlots.get(nm.as_ref()); slot && *slot < gSlots.size()) {
+                if (const Value *wv = wenv.get(nm.as_ref())) {
+                    gSlots[*slot] = *wv;
+                }
+            }
+        }
+    }
     regStack_.clear();
     regStack_.reserve(2048u);
     frames_.clear();
