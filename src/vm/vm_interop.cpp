@@ -129,7 +129,7 @@ Value Vm::marshalMToNk(const Value &v, bool stampMatrix)
         return makeStr(v.toString());
     if (stampMatrix && !v.isNone() && !v.isObject() && !v.isFuncHandle()
         && v.type() != ValueType::STRUCT && v.type() != ValueType::CELL
-        && (v.numel() > 1u || v.dims().ndim() > 2u || v.type() == ValueType::EMPTY)) {
+        && (v.numel() > 1u || v.dims().ndim() > 2 || v.type() == ValueType::EMPTY)) {
         Value cp = v;
         cp.stampRankedMatrix(keel::max<keel::u8>(2u, keel::as<keel::u8>(cp.dims().ndim())));
         return cp;

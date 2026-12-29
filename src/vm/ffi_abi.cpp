@@ -552,7 +552,7 @@ Value ffiCallNative(const FfiSignature &sig, void *fnPtr,
 #elif defined(__x86_64__) && !defined(_WIN32)
     return ffiCallSysV64(sig, fnPtr, args, pool);
 #else
-    keel::discard(sig, fnPtr, args, pool);
+    keel::discard(sig); keel::discard(fnPtr); keel::discard(args); keel::discard(pool);
     throw Error("Dynamic FFI calls require x86_64 ABI", 0, 0, "", "", "ffi:unsupported_abi");
 #endif
 }
@@ -579,7 +579,7 @@ FfiCallbackSlot ffiAllocCallbackSlot(keel::Arc<FfiSignature> sig,
 #elif defined(__x86_64__) && !defined(_WIN32)
     return ffiAllocSysV64Callback(keel::move(sig), pool, keel::move(invoker));
 #else
-    keel::discard(sig, pool, invoker);
+    keel::discard(sig); keel::discard(pool); keel::discard(invoker);
     throw Error("Dynamic ffi.callback requires Win64 MSVC x64 or SysV AMD64 or AOT mode", 0, 0, "", "", "ffi:unsupported_abi");
 #endif
 }
