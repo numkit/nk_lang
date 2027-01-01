@@ -49,7 +49,7 @@ keel::u64 hashDim(keel::u64 h, const ShapeDim &d) noexcept
     return keel::hash_combine(h, keel::as<keel::u64>(d.paramIdx));
 }
 
-bool isFiniteF32(keel::f64 v) noexcept
+[[maybe_unused]] bool isFiniteF32(keel::f64 v) noexcept
 {
     if (!keel::is_finite(v)) return false;
     const keel::f32 fv = keel::as<keel::f32>(v);

@@ -5,7 +5,7 @@
 namespace numkit::nk_lang {
 namespace {
 
-bool pathsOverlap(const BorrowPath &a, const BorrowPath &b) noexcept
+[[maybe_unused]] bool pathsOverlap(const BorrowPath &a, const BorrowPath &b) noexcept
 {
     if (a.rootName.as_ref() != b.rootName.as_ref()) return false;
     if (a.crossesBox || b.crossesBox) return false; // box indirection checked at runtime via borrowPinCount

@@ -448,7 +448,7 @@ void encodeValueJson(const Value &v, keel::String &out, bool pretty, bool allowN
         return;
     }
 
-    const bool isMat = v.isRankedMatrix() || v.numel() > 1u || v.dims().ndim() > 2u || v.type() == ValueType::EMPTY;
+    const bool isMat = v.isRankedMatrix() || v.numel() > 1u || v.dims().ndim() > 2 || v.type() == ValueType::EMPTY;
     if (isMat) {
         const keel::u8 rank = v.isRankedMatrix() && v.explicitRank() >= 2u
             ? v.explicitRank() : keel::max<keel::u8>(2u, keel::as<keel::u8>(v.dims().ndim()));

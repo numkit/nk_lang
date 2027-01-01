@@ -140,7 +140,7 @@ void CompileCtx::compileExprInto(ChunkBuildState &st, const Expr *e, keel::u16 d
         }
         if (info && info->monomorphId != kInvalidId) {
             if (const keel::u32 *mc = out.monoChunks.get(keel::as<keel::u64>(info->monomorphId))) {
-                ClosureDesc cd{*mc, ty, keel::String::from(nm, alloc), {}, {}};
+                ClosureDesc cd{*mc, ty, keel::String::from(nm, alloc), {}, {}, {}};
                 const keel::u32 di = keel::as<keel::u32>(st.chunk->closureDescs.size());
                 st.chunk->closureDescs.push_back(keel::move(cd));
                 st.emit(Op::MakeClosure, dstReg, 0u, 0u, di);
@@ -148,7 +148,7 @@ void CompileCtx::compileExprInto(ChunkBuildState &st, const Expr *e, keel::u16 d
             }
         }
         if (const keel::u32 *fc = out.modules[st.modId].fnChunks.get(nm)) {
-            ClosureDesc cd{*fc, ty, keel::String::from(nm, alloc), {}, {}};
+            ClosureDesc cd{*fc, ty, keel::String::from(nm, alloc), {}, {}, {}};
             const keel::u32 di = keel::as<keel::u32>(st.chunk->closureDescs.size());
             st.chunk->closureDescs.push_back(keel::move(cd));
             st.emit(Op::MakeClosure, dstReg, 0u, 0u, di);
@@ -304,7 +304,7 @@ void CompileCtx::compileExprInto(ChunkBuildState &st, const Expr *e, keel::u16 d
                     const keel::u32 cid = (info && info->monomorphId != kInvalidId)
                         ? (*out.monoChunks.get(keel::as<keel::u64>(info->monomorphId)))
                         : (*out.modules[mId].fnChunks.get(e->strVal.as_ref()));
-                    ClosureDesc cd{cid, ty, e->strVal.clone(alloc), {}, {}};
+                    ClosureDesc cd{cid, ty, e->strVal.clone(alloc), {}, {}, {}};
                     const keel::u32 di = keel::as<keel::u32>(st.chunk->closureDescs.size());
                     st.chunk->closureDescs.push_back(keel::move(cd));
                     st.emit(Op::MakeClosure, dstReg, 0u, 0u, di);

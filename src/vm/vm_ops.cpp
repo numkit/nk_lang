@@ -18,7 +18,7 @@ bool isDenseMat(const Value &v) noexcept
 {
     if (v.isNone() || v.isObject() || v.isFuncHandle() || v.type() == ValueType::EMPTY) return false;
     if (v.isText() && !v.isRankedMatrix()) return false;
-    return v.isRankedMatrix() || v.numel() > 1u || (v.dims().ndim() >= 2u && v.numel() == 0u);
+    return v.isRankedMatrix() || v.numel() > 1u || (v.dims().ndim() >= 2 && v.numel() == 0u);
 }
 
 bool is1x1Mat(const Value &v) noexcept

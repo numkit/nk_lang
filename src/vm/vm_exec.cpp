@@ -286,6 +286,7 @@ ExecStatus Vm::runLoop(bool allowPause, keel::usize stopDepth)
             case Op::MakeBorrowPinElem: case Op::MakeBorrowWriteBack:
                 pushBorrow(fr, ch.borrowDescs[ins.imm]);
                 break;
+            case Op::MarkBorrow: break;
             case Op::CommitBorrow: commitBorrows(fr, ins.imm); break;
             case Op::AbortBorrow: abortBorrows(fr, ins.imm); break;
             case Op::DerefRead: *regPtr(fr, ins.a) = readBorrow(*regPtr(fr, ins.b)); break;

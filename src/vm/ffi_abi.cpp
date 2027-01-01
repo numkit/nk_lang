@@ -167,14 +167,14 @@ Value readScalarBytes(const FfiTypeDesc &d, const keel::u8 *src, const TypePool 
     }
 }
 
-keel::u64 packToU64(const FfiTypeDesc &d, const Value &v)
+[[maybe_unused]] keel::u64 packToU64(const FfiTypeDesc &d, const Value &v)
 {
     keel::u64 bits = 0ULL;
     writeScalarBytes(d.kind, v, reinterpret_cast<keel::u8 *>(&bits));
     return bits;
 }
 
-keel::f64 packToXmm64(const FfiTypeDesc &d, const Value &v)
+[[maybe_unused]] keel::f64 packToXmm64(const FfiTypeDesc &d, const Value &v)
 {
     keel::u64 bits = 0ULL;
     writeScalarBytes(d.kind, v, reinterpret_cast<keel::u8 *>(&bits));
@@ -183,7 +183,7 @@ keel::f64 packToXmm64(const FfiTypeDesc &d, const Value &v)
     return out;
 }
 
-Value unpackFromRegs(const FfiTypeDesc &d, keel::u64 gpr, keel::f64 xmm, const TypePool &pool)
+[[maybe_unused]] Value unpackFromRegs(const FfiTypeDesc &d, keel::u64 gpr, keel::f64 xmm, const TypePool &pool)
 {
     keel::u64 bits = (d.kind == FfiArgKind::F32 || d.kind == FfiArgKind::F64)
         ? [&]() { keel::u64 b = 0ULL; keel::mem_copy(&b, &xmm, 8u); return b; }()
@@ -191,7 +191,7 @@ Value unpackFromRegs(const FfiTypeDesc &d, keel::u64 gpr, keel::f64 xmm, const T
     return readScalarBytes(d, reinterpret_cast<const keel::u8 *>(&bits), pool);
 }
 
-bool isWin64Indirect(const FfiTypeDesc &d) noexcept
+[[maybe_unused]] bool isWin64Indirect(const FfiTypeDesc &d) noexcept
 {
     if (d.kind == FfiArgKind::C64) return true;
     if (d.kind == FfiArgKind::PodStruct) {
@@ -561,7 +561,7 @@ FfiCallbackSlot ffiAllocCallbackSlot(keel::Arc<FfiSignature> sig,
                                          const TypePool *pool,
                                          FfiCallbackInvoker invoker)
 {
-    FfiCallbackSlot res;
+    [[maybe_unused]] FfiCallbackSlot res;
 #if defined(_WIN32) && defined(_MSC_VER) && defined(_M_X64) && !defined(__clang__)
     keel::LockGuard<keel::Mutex> lk(cbMutex());
     for (keel::usize i = 0u; i < kMaxCbSlots; ++i) {

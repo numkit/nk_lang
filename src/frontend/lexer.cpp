@@ -36,7 +36,7 @@ namespace {
     return isAsciiAlpha(c) || isAsciiDigit(c) || c == '_';
 }
 
-[[nodiscard]] inline keel::u32 hexVal(char c) noexcept
+[[maybe_unused]] [[nodiscard]] inline keel::u32 hexVal(char c) noexcept
 {
     if (c >= '0' && c <= '9') return keel::as<keel::u32>(c - '0');
     if (c >= 'a' && c <= 'f') return keel::as<keel::u32>(10 + (c - 'a'));

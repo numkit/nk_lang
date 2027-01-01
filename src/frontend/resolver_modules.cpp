@@ -354,7 +354,7 @@ ModuleId ResolverCtx::loadFileModule(keel::StringRef canonPath, keel::StringRef 
                     sym.type = (cs->type != kTypeInvalid) ? cs->type
                                                             : prog.types.makeExtHandle("ffi.Ptr");
                 } else if (const NativeModuleDef *nm = opts.nativeModules ? opts.nativeModules->get(dep.canonicalPath.as_ref()) : nullptr) {
-                    if (const NativeOpaqueTypeDef *ot = nm->findOpaqueType(mem0)) {
+                    if (nm->findOpaqueType(mem0) != nullptr) {
                         sym.kind = SymbolKind::StructType;
                         sym.isPure = true;
                         sym.type = prog.types.makeExtHandle(keel::format("{}.{}", dep.canonicalPath, mem0));
